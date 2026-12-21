@@ -208,3 +208,26 @@
 - 新規・変更 7 ファイル（`docs/plan.md`, `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/devlog/README.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
 - 全 Markdown の相対リンク・アンカー 87 件すべてエラー 0 件、`devlog-0001.md` の全 8 セッション見出しを確認。
 - Windows 側 `git.exe status --short` で対象 7 ファイルのみ（`?? docs/plan.md`、`M` 6 ファイル）を確認。
+
+## user-20261221-v2q6b8
+
+- 日時：2026-12-21 21:05 +09:00
+- 担当：ユーザー（PR #2 レビュー反映・更新・記録：Antigravity / Gemini）
+- テーマ：PR #2 レビュー指摘 3 点の `docs/plan.md` への反映
+- 作業識別子：plan, pr-2
+- 確認した統合先のコミット：`3d167cb`（`docs/implementation-plan`、PR #2）
+- 前提・参照：[user-20261221-t5m8r2](#user-20261221-t5m8r2)、[docs/plan.md](../plan.md)（PR #2 `gemini-code-assist[bot]` レビュー）
+- 引継ぎ：PR #2 のレビュー指摘 3 点を反映・push し、`/gemini review` で再レビューを依頼済み。
+
+### [DECISION] PR #2 レビュー指摘 3 点の反映
+
+- 承認内容と根拠：ユーザーの承認により、`gemini-code-assist[bot]` の 3 件の指摘を `docs/plan.md` に反映。
+  1. `S2-3`: Zip Slip 対策の検証ロジックを具体化（`Path.resolve().is_relative_to()` / `os.path.commonpath` 等、シンボリックリンク拒否含む）。
+  2. `S1-5`: Kotlin 側 CRC-32 出力形式を明記（小文字 8 桁ゼロ埋め 16 進数 `%08x`、`Locale.US` 指定）。
+  3. `S1-6`: 停止判定での GC 抑制（計算用バッファ・縮小用 `Bitmap` の再利用）を明記。
+- 適用範囲と反映先：`docs/plan.md`、`docs/devlog/devlog-0001.md`、`docs/devlog/handover.md`
+
+### [FACT] 反映後の確認結果
+
+- 変更した 3 ファイル（`docs/plan.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
+- 全 Markdown の相対リンク・アンカー 89 件すべてエラー 0 件、`devlog-0001.md` の全 9 セッション見出しを確認。

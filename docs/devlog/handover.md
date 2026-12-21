@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-21
-- 反映済み位置：[user-20261221-t5m8r2（実装計画・タスク一覧 docs/plan.md の作成）](devlog-0001.md#user-20261221-t5m8r2)
+- 反映済み位置：[user-20261221-v2q6b8（PR #2 レビュー指摘 3 点の docs/plan.md への反映）](devlog-0001.md#user-20261221-v2q6b8)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業

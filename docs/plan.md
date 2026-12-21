@@ -59,7 +59,7 @@
   - `session.json` 読み込み（`formatVersion: "0.2"`、`direction: "down"`、`imageFormat` と拡張子の対応）
   - `capture.jsonl` 読み込み（不完全な最終行は警告を出して破棄）
   - `file` パス検証（`^frames/\d{5,}\.(webp|png)$`、`"%05d".format(index)` 一致、`imageFormat` 対応拡張子、シンボリックリンク拒否）
-  - ZIP 展開時の Zip Slip 対策（絶対パス・`..`・展開先外エントリの拒否）
+  - ZIP 展開時の Zip Slip 対策（各エントリの展開先絶対パスが展開先ディレクトリ配下に収まっているかを `Path.resolve().is_relative_to()` / `os.path.commonpath` 等で厳格検証し、絶対パス・`..`・展開先外エントリ・シンボリックリンクを拒否）
   - IEEE CRC-32 検証（エンコード後画像バイト列全体、`format(zlib.crc32(data), "08x")`、テストベクタ `"123456789"` → `"cbf43926"`、不一致・欠損時は欠損フレーム扱い）
   - `adjustments.json` バリデータ（`toIndex <= fromIndex`・`capture.jsonl` 未存在 index・半開区間 `[fromIndex, toIndex)` 重複・非整数/`dy < 0` は該当項目番号とペア付きでエラー停止、`dy >= baseRoi高さ` は警告）
 - [ ] `S2-4`: 重なり推定エンジンの実装
@@ -99,8 +99,8 @@
 - [ ] `S1-2`: `AccessibilityService` とフローティング停止ボタン（ROI 外配置、`FLAG_KEEP_SCREEN_ON`、サイレントモード推奨案内）
 - [ ] `S1-3`: `dispatchGesture()` による下向きステップスクロール（`baseRoi` 高さ 38%、Phase 0 確定のホールド方式）
 - [ ] `S1-4`: `takeScreenshot()` 撮影・バックオフリトライ・`HardwareBuffer`/`Bitmap` の try-finally（`use`）解放
-- [ ] `S1-5`: 永続化パイプライン（`session.json` 初回作成・以降不変、`*.tmp` 書込 → `sync()` → atomic rename → `capture.jsonl` 追記＋`sync()`、IEEE CRC-32 計算、先頭 3 枚 `full` / 通常 `captureRoi`）
-- [ ] `S1-6`: 停止条件判定（`cropRect` 基準で元画面座標の ROI 中央 70% を 64×128 グレースケール化し MAD < 2.0 が 2 回連続／最大フレーム数［初期 1000・変更可］／最大時間／空き容量 1GB 未満／`THERMAL_STATUS_SEVERE` 以上／手動停止 → すべて `event: "pause"`＋`reason` で記録）
+- [ ] `S1-5`: 永続化パイプライン（`session.json` 初回作成・以降不変、`*.tmp` 書込 → `sync()` → atomic rename → `capture.jsonl` 追記＋`sync()`、IEEE CRC-32 計算［小文字 8 桁ゼロ埋め 16 進数 `%08x`、`Locale.US` 指定］、先頭 3 枚 `full` / 通常 `captureRoi`）
+- [ ] `S1-6`: 停止条件判定（`cropRect` 基準で元画面座標の ROI 中央 70% を 64×128 グレースケール化し MAD < 2.0 が 2 回連続［計算用バッファや縮小用 `Bitmap` の再利用による GC 抑制を考慮］／最大フレーム数［初期 1000・変更可］／最大時間／空き容量 1GB 未満／`THERMAL_STATUS_SEVERE` 以上／手動停止 → すべて `event: "pause"`＋`reason` で記録）
 - [ ] `S1-7`: 転送機能（`adb pull` 対応＋無圧縮 ZIP［500 枚分割可］＋SAF 保存／共有）と実機 30 フレーム以上完走テスト
 
 ## 6. Step 3: 長時間運用・再開・手動微調整（Step 1 + Step 2 統合）
