@@ -1,9 +1,9 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-21
-- 反映済み位置：[user-20261221-g7n3p5（LICENSE 削除と Gemini Neon / Qwen4 分担向け plan.md 詳細化）](devlog-0001.md#user-20261221-g7n3p5)
+- 反映済み位置：[user-20261221-c8f4j2（実装前の未決 5 点・モジュール/クラス構成・環境分担の事前確定）](devlog-0001.md#user-20261221-c8f4j2)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
 
-- `phase0`: 設計 v0.2（[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)）とメイン（Gemini Neon）／アシスタント（Qwen4）分担対応の実装計画（[docs/plan.md](../plan.md)）整備済み。次は `P0-0`（検証用最小 Android プローブ）または `S2-1`（`stitcher/` 骨格・共通型確定 → `S2-2` / `S2-3a〜c` を Qwen4 へ切り出し可能化）に着手できる。[計画更新記録](devlog-0001.md#user-20261221-g7n3p5)
+- `phase0`: 実機検証以外の設計・データ形式・クラス/モジュール分割・実行環境分担をすべて事前確定済み（[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)、[docs/plan.md](../plan.md)）。次は `P0-0`（`android/` 共通骨格＋`probe` パッケージ作成）または `S2-1`（`stitcher/` 骨格・`StitchConfig`・共通型確定 → `S2-2` / `S2-3a〜c` を Qwen4 へ切り出し）に着手可能。[事前確定記録](devlog-0001.md#user-20261221-c8f4j2)

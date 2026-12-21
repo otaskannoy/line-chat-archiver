@@ -1,19 +1,19 @@
 # 実装計画・タスク一覧
 
 [architecture.md](architecture.md)（v0.2）および [session-format.md](session-format.md)（v0.2）に基づく実装ロードマップとタスク一覧です。
-仕様・データ形式の正本は上記 2 文書とし、本書は**作業順序・役割分担・モジュール分割・完了条件**を管理します。
+仕様・データ形式の正本は上記 2 文書とし、本書は**作業順序・実行環境・役割分担・モジュール分割・完了条件**を管理します。
 
 ## 1. 進め方（2 段階計画）と役割分担
 
 ### 2 段階計画
 
-実機検証（Phase 0）の結果によって Android 側の実装方式や採用パラメータが変わるため、作業を 2 段階に分けて手戻りを最小化します。
+実機検証（Phase 0）の結果によって Android 側の採用パラメータや一部方式が変わるため、作業を 2 段階に分け、**実機に依存しない設計・構造はすべて事前に固定**して実装開始後の手戻りを防ぎます。
 
 - **今すぐ着手可能**
   - **Phase 0**: 実機検証（`P0-0`〜`P0-9`）
   - **Step 2 先行**: `samples/` 合成ダミーデータ生成と `stitcher/`（PC 側結合・PDF 出力）の実装（`session-format.md` v0.2 で境界契約が確定済みのため並行着手可）
-- **Phase 0 の実測結果を見て詳細を確定**
-  - **Step 1**: `android/` 最小撮影ロガーの本実装（方式・パラメータ確定後）
+- **Phase 0 の実測結果を見て確定表（第 6 節）を埋めて着手**
+  - **Step 1**: `android/` 最小撮影ロガーの本実装（クラス構成は第 6 節で事前固定済み）
   - **Step 3**: 長時間運用・中断/再開・手動微調整（Step 1 と Step 2 の統合検証）
 
 ### LLM・人間の役割分担
@@ -31,55 +31,96 @@
 3. **曖昧時の停止**: 依頼文や正本（`architecture.md` / `session-format.md`）にない仕様・定数が必要になった場合は、推測で作らず未決事項を報告して止まる。
 4. **原本照合**: 完了報告をうのみにせず、`[Main]` が実差分と `pytest` の実行結果を毎回照合してから取り込む。
 
-## 2. 技術スタック・実装規約（ブレ防止）
+## 2. 実行環境・ブランチ運用・データ管理（事前固定）
+
+### ビルド・テスト実行環境の分担
+
+| 領域 | 実行環境 | 方針 |
+| --- | --- | --- |
+| Android（`android/`） | **Windows 側**（Android Studio / Windows JDK / `adb.exe`） | ビルド・APK インストール・実機操作・`logcat` 回収は Windows 側で行う。ソース編集のみ WSL2 と作業ツリーを共有する |
+| Python（`stitcher/`） | **WSL2 側**（リポジトリ直下または `stitcher/` 用の `.venv`、Python 3.11+） | `pip install -e "./stitcher[dev]"`（または `.venv/bin/python -m pytest`）で WSL2 側にてテスト・CLI を実行する |
+| Git / GitHub | **Windows 側**（`git.exe`）＋ `gh` CLI | 書き込み系 Git 操作はすべて Windows 側 `git.exe` を使用する。WSL2 から Windows `.exe` を呼ぶ際は `< /dev/null` を付ける |
+
+### ブランチ・PR 運用ルール
+
+- 実装開始後は、まとまりのあるタスク単位（例: `P0-0`、`S2-1`、`S2-2`、`S2-3a〜c`、`S2-4`、`S2-5〜7`、`S1-*`）で feature ブランチを切り PR を作成する。
+- PR 更新（新規コミット push）時は `/gemini review` をコメント投稿する。ボットの指摘が仕様正本（`architecture.md` / `session-format.md`）のスコープ外や後続タスクの範囲である場合は、理由を総括コメントに残して収束させる。
+
+### `samples/` の管理方針（Git 肥大化防止）
+
+- 自動テスト（`pytest`）で使う多様な合成ケース（数十〜数百フレーム、動くスタンプ、写真、単色背景、欠損、分割 ZIP 等）は、`stitcher/synthetic.py` でテスト実行時に固定 seed にて `tmp_path` 上へ動的生成する。
+- Git リポジトリの `samples/` には、人間・LLM が実物をすぐ確認できる**極小の合成セッション 1 セット（`samples/minimal_v02/`：小さな合成画像 4 枚程度＋`session.json`＋`capture.jsonl`＋`adjustments.json`、合計数十 KB 以内）**のみをコミットし、大きなバイナリ画像はコミットしない。
+
+## 3. 技術スタック・モジュール設計（事前固定）
 
 ### `stitcher/`（PC 側・Python 3.11 以上）
 
 - **使用パッケージ（最小構成）**:
-  - 実行依存: `numpy`（縮小・縦エッジ・パッチ分散・Trimmed Mean SAD 計算）、`Pillow`（WebP / PNG 読み書き、および複数ページ PDF 出力）
+  - 実行依存: `numpy`（縮小・縦エッジ・パッチ分散・Trimmed Mean SAD 計算）、`Pillow`（WebP / PNG 読み書き、および可変長複数ページ PDF 出力）
   - 開発・テスト依存: `pytest`
   - 上記以外の外部パッケージ（`opencv-python` 等）は原則追加しない。追加が必要な場合は事前に `[Human]` の承認を取る。
-- **想定モジュール分割（1 タスク 1〜2 ファイル対応）**:
-  - `stitcher/models.py`: データクラス（`SessionMeta`, `FrameRecord`, `EventRecord`, `AdjustmentOverride`, `OverlapResult` 等）と例外型
+- **モジュール構成（9 モジュール・1 タスク 1〜2 ファイル対応）**:
+  - `stitcher/config.py`: アルゴリズム定数・設定データクラス `StitchConfig`（マジックナンバーの散在を禁止し全初期値をここに集約）
+  - `stitcher/models.py`: データクラス（`Rect`, `SessionMeta`, `FrameRecord`, `EventRecord`, `AdjustmentOverride`, `CandidateDy`, `TransitionResult`, `PageSpan`, `StitchReport`）と例外階層（`StitcherError`, `ValidationError`, `SecurityViolationError`）
   - `stitcher/crc_and_path.py`: IEEE CRC-32 計算・検証、`file` パス正規表現・拡張子・シンボリックリンク検証
   - `stitcher/adjustments.py`: `adjustments.json` 読込と厳格バリデータ
-  - `stitcher/session_loader.py`: セッションフォルダ／ZIP ホワイトリスト展開、`session.json` / `capture.jsonl` ローダ
-  - `stitcher/synthetic.py`: `samples/` 用の合成ダミーセッション生成器
-  - `stitcher/overlap.py`: 重なり推定エンジン、`dy ≈ 0` 重複破棄、`i↔i+2` 復旧
-  - `stitcher/pdf_writer.py`: スマート改ページ計算、ページ単位の順次 PDF 書き出し・分割 PNG/WebP 出力
+  - `stitcher/session_loader.py`: セッションフォルダ／単一 ZIP／分割 ZIP（`part001.zip` 連番検出・複数指定）のホワイトリスト読込、`session.json` / `capture.jsonl` パーサ
+  - `stitcher/synthetic.py`: 固定 seed の合成ダミーセッション生成器（フォルダ／単一 ZIP／分割 ZIP 出力対応）
+  - `stitcher/overlap.py`: 重なり推定エンジン、`dy ≈ 0` 重複破棄（直前の有効基準フレーム維持）、`i↔i+2` 復旧
+  - `stitcher/assembler.py`: 全フレームからの `baseRoi` 統一切り出し範囲計算、`adjustments.json` 優先統合、診断 `report.json` 生成、`LOW`/`FAILED` 区間の継ぎ目比較プレビュー画像（PNG）出力
+  - `stitcher/pdf_writer.py`: スマート改ページ位置決定、横幅 `baseRoi` 固定・縦可変長ページの順次レンダリング PDF 書き出し（OOM 防止）、分割 PNG/WebP 出力
   - `stitcher/cli.py`: CLI エントリポイント（終了コード変換はここで行う）
-- **想定 CLI インターフェース**:
-  - `python -m stitcher <session_dir_or_zip> -o <output.pdf> [--adjustments <path>] [--pages-dir <dir>] [--report <report.json>]`
-  - 終了コード: `0`＝正常完了、`1`＝自動結合 `FAILED` 区間が残存（要手動微調整）、`2`＝入力・スキーマ・パス・バリデーションエラー
-  - 低信頼度（`LOW` / `FAILED`）や `dy >= baseRoi高さ` などの警告は標準エラー出力に表示し、`--report` 指定時は JSON にも書き出す。
-- **未確定アルゴリズム定数の扱い**:
-  - `architecture.md` で範囲・目安として記されている定数（パッチ縦サイズ、低分散除外閾値、輝度と縦エッジの重み比、`HIGH`/`LOW` マージン閾値、改ページ余白分散閾値など）は、`[Main]` が設定データクラス（定数定義）として一箇所に切り出して妥当な初期値を置き、合成回帰テスト（`S2-7`）で調整する（コード中へのマジックナンバー散在は禁止）。
+- **CLI インターフェース（確定）**:
+  ```text
+  python -m stitcher <input_path> [extra_part_zips...] \
+    -o <output.pdf> \
+    [--adjustments <adjustments.json>] \
+    [--report <report.json>] \
+    [--seam-previews <preview_dir>] \
+    [--pages-dir <pages_dir>] \
+    [--pages-format webp|png]
+  ```
+  - `<input_path>`: セッションフォルダ、単一 `<session_id>.zip`、または分割先頭 `<session_id>.part001.zip`（同フォルダの連番 `part002.zip`... を自動検出。明示的に複数渡すことも可）
+  - 終了コード: `0`＝正常完了、`1`＝未解決の `FAILED` 区間が残存（`report.json` とプレビュー画像を出力して手動微調整を促す）、`2`＝入力・スキーマ・パス・バリデーションエラー
 
 ### `android/`（Android 11 / API 30 以上・Kotlin）
 
-- 外部 CV ライブラリは追加しない。
-- JSON の読み書きは Android 標準の `org.json`（または最小限の標準構成）を使い、Phase 0 プローブ（`P0-0`）は最小限の View ベースで構成する。
-- `gradlew`・`*.sh` の改行コードは `.gitattributes` に従い LF を維持する。
+- **プロジェクト基本設定（`P0-0` と Step 1 で共通骨格を使い回す）**:
+  - `namespace` / `applicationId`: `io.github.otaskannoy.linechatarchiver`
+  - `minSdk = 30`、`compileSdk = 35`、`targetSdk = 35`
+  - UI: 軽量な標準 View + `WindowManager` オーバーレイ（Compose 不要、外部 CV ライブラリなし、JSON は標準 `org.json`）
+- **パッケージ・クラス構成（事前固定）**:
+  - `io.github.otaskannoy.linechatarchiver`（共通・本実装パッケージ）
+    - `MainActivity`: アクセシビリティ有効案内・制限付き設定解除ガイド・サイレントモード案内・保存済みセッション一覧と ZIP/SAF エクスポート導線
+    - `RoiPrefs`: `baseRoi` 上下位置（初期値は画面高さ比率、ガイド線調整後に `SharedPreferences` 保存）と撮影設定の保持
+    - `OverlayController`: 撮影開始前の `baseRoi` 上下 2 本のドラッグ調整ガイド線＋開始ボタン、撮影中の ROI 外停止ボタン、`FLAG_KEEP_SCREEN_ON`
+    - `CaptureAccessibilityService`: `AccessibilityService` 本体（撮影ループ統括）
+    - `ScrollDispatcher`: `dispatchGesture()` による下向きステップスクロール＋終端ホールド
+    - `FramePersistence`: `session.json` 生成、`*.tmp` 書込→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32（`%08x`, `Locale.US`）、再開時リカバリ
+    - `BottomDetector`: `cropRect` 基準の `baseRoi` 中央 70% 切り出し・再利用バッファでの 64×128 グレースケール MAD 判定（再開アンカー除外対応）
+    - `ZipExporter`: 無圧縮（`STORE`）ZIP 生成・500 フレーム分割（`part001.zip` にメタデータ一式＋先頭チャンク、`part002.zip` 以降はフレームのみ）＋SAF 保存／共有
+  - `io.github.otaskannoy.linechatarchiver.probe`（Phase 0 専用隔離パッケージ）
+    - `Phase0ProbeController`: `P0-1`〜`P0-9` の個別計測トリガーと構造化 `Logcat`（タグ `Phase0Probe`）出力。本体コードと混ぜず、Phase 0 完了後に隔離または削除できる構成にする。
 
-## 3. マイルストーンと合格条件
+## 4. マイルストーンと合格条件
 
 | フェーズ | 状態 | 主な成果物 | 合格条件・完了条件 | 依存 |
 | --- | --- | --- | --- | --- |
-| Phase 0 | 未着手（着手可） | 最小検証プローブ、実測ログ（`devlog-0001.md`） | 9 項目すべての実測値・判断結果を記録し、Step 1 の採用方式・パラメータを確定 | なし |
-| Step 2（先行） | 未着手（着手可） | `samples/` 生成器、`stitcher/` CLI・テスト | 合成データで動くスタンプ・写真・単色背景の継ぎ目ズレ 0 件、低信頼度警告、不正入力拒否が全件通る | なし |
-| Step 1 | 未着手（Phase 0 待ち） | `android/` 最小撮影ロガー | 実機 LINE で 30 フレーム以上を誤爆・メモリリークなく撮影、最下部で自動一時停止、`adb pull` または ZIP で転送できる | Phase 0 |
-| Step 3 | 未着手（Step 1・2 待ち） | 再開フロー・統合確認 | 数百フレーム完走、中断/クラッシュ再開（`full` アンカー＋最下部カウント除外）、`adjustments.json` 手動微調整、PDF 出力が機能する | Step 1, Step 2 |
+| Phase 0 | 未着手（着手可） | `android/` 共通骨格＋`probe` パッケージ、実測ログ | 9 項目すべての実測値・判断結果を `devlog-0001.md` に記録し、第 7 節の確定表をすべて埋める | なし |
+| Step 2（先行） | 未着手（着手可） | `samples/minimal_v02/`、`stitcher/` 全機能・テスト | 合成データ（フォルダ/単一ZIP/分割ZIP）で継ぎ目ズレ 0 件、可変長 PDF・`report.json`・継ぎ目プレビュー・不正入力拒否が全件通る | なし |
+| Step 1 | 未着手（Phase 0 待ち） | `android/` 最小撮影ロガー | 実機 LINE で ROI ガイド線合わせ後 30 フレーム以上を誤爆・メモリリークなく撮影、最下部で自動一時停止、`adb pull` または分割対応 ZIP で転送できる | Phase 0 |
+| Step 3 | 未着手（Step 1・2 待ち） | 再開フロー・統合確認 | 数百フレーム完走、中断/クラッシュ再開（`full` アンカー＋最下部カウント除外）、プレビュー目視からの `adjustments.json` 微調整、PDF 出力が機能する | Step 1, Step 2 |
 
-## 4. Phase 0: 実機検証タスク（今すぐ着手）
+## 5. Phase 0: 実機検証タスク（今すぐ着手可）
 
 ### 準備と人間／LLM の作業境界
 
-- [ ] `P0-0` `[Main]`: 検証用最小 Android プローブの作成
-  - 最小 `AccessibilityService`、フローティング操作パネル、`takeScreenshot()`、`dispatchGesture()`（単一ストローク／`continueStroke()` 切替可）、輝度切替、WebP/PNG 保存時間計測、構造化 `Logcat` 出力（タグ `Phase0Probe`）を実装する。
-  - あわせて `[Human]` 向けにビルド・インストール手順、`adb logcat -s Phase0Probe` 回収コマンド、各計測の操作手順チェックリストを提示する。
+- [ ] `P0-0` `[Main]`: `android/` 共通 Gradle 骨格と `probe` パッケージの作成
+  - 本番共通のプロジェクト設定（`io.github.otaskannoy.linechatarchiver`, `minSdk 30`）を作成し、`probe` サブパッケージに `P0-1`〜`P0-9` 計測用パネルと構造化 `Logcat`（タグ `Phase0Probe`）を実装する。
+  - `[Human]` 向けに Windows 側 Android Studio でのビルド・実機導入手順、`adb.exe logcat -s Phase0Probe` コマンド、9 項目の計測チェックリストを提示する。
 - 実機操作 `[Human]` → ログ解析・記録 `[Main]`:
-  - `[Human]` が実機で `P0-1`〜`P0-9` を動かし、`Phase0Probe` のログと目視確認結果（誤タップ有無・オーバーレイ写り込み等）を渡す。
-  - `[Main]` が結果を整理して [devlog-0001.md](devlog/devlog-0001.md) に `[FACT]` 記録し、Step 1 の採用値案をまとめる。
+  - `[Human]` が実機で `P0-1`〜`P0-9` を動かし、`Phase0Probe` ログと目視結果（誤タップ有無・写り込み等）を共有する。
+  - `[Main]` が結果を整理して [devlog-0001.md](devlog/devlog-0001.md) に `[FACT]` 記録し、第 7 節の確定表を更新する。
 
 ### 実機計測（9 項目）
 
@@ -95,69 +136,77 @@
 | `P0-8` | 日付バッジ・追加読込 | `[Human]+[Main]` | フローティング日付バッジの消滅時間、過去位置付近や下向き撮影中の描画遅延・ジャンプ | 消滅・安定時間が 900ms 超なら `settleWaitMs` を実測＋余裕へ引き上げ |
 | `P0-9` | WebP / PNG 比較 | `[Human]+[Main]` | `WEBP_LOSSLESS` と `PNG` のエンコード速度・容量比較 | `WEBP_LOSSLESS` の保存遅延が撮影サイクルを圧迫するなら `PNG` を採用 |
 
-### 記録ルール
+## 6. Step 2 先行: `samples/` + `stitcher/` タスク（今すぐ着手可）
 
-- 端末機種・Android 版・LINE 版・検証条件と実測値（数値・成否のみ。実トーク画像・個人情報・アカウント名は記載禁止）を [devlog-0001.md](devlog/devlog-0001.md) に `[FACT]` として記録する。
-- 採用値や方式を変更する場合は、`[Human]` 承認後に `[DECISION]` を記録し、[architecture.md](architecture.md) と本書の「確定結果」欄へ反映する。
+`S2-1` で `[Main]` が骨格・型・設定クラスを確定した後は、`[Assistant可]` タスクを 1 つずつ Qwen4 等へ切り出せます。各タスクの完了確認は WSL2 の `.venv` 上で `pytest` を実行して行います。
 
-## 5. Step 2 先行: `samples/` + `stitcher/` タスク（Phase 0 と並行着手可）
-
-[session-format.md](session-format.md) v0.2 に準拠し、合成ダミーデータのみで開発・検証します。`S2-1` 完了後、`[Assistant可]` タスクは 1 サブタスクずつ Qwen4 等へ切り出せます。
-
-- [ ] `S2-1` `[Main]`: Python プロジェクト骨格・共通型・テスト基盤の確定
-  - 対象: `stitcher/pyproject.toml`, `stitcher/__init__.py`, `stitcher/models.py`, `stitcher/tests/test_smoke.py`
-  - データクラス・例外階層・各モジュールの関数シグネチャを確定し、`python -m pytest -q` が通る状態を作る。
-- [ ] `S2-2` `[Assistant可]`（`S2-1` 後）: `samples/` 合成ダミーセッション生成器の実装
-  - 対象: `stitcher/synthetic.py`, `stitcher/tests/test_synthetic.py`
-  - 吹き出し、写真風領域、動くスタンプ模倣（局所変化）、単色背景、中央寄せ日付区切り（高さ 35〜90px 相当）、先頭 3 枚・再開アンカーの `full` と通常 `captureRoi` の混在、欠損フレーム（`i↔i+2` 用）、重複フレーム（`dy ≈ 0`）を含む合成セッションを生成する。
+- [ ] `S2-1` `[Main]`: Python プロジェクト骨格・設定クラス・共通型・テスト基盤の確定
+  - 対象: `stitcher/pyproject.toml`, `stitcher/__init__.py`, `stitcher/config.py`, `stitcher/models.py`, `stitcher/tests/test_smoke.py`
+  - 全データクラス・例外階層・`StitchConfig` 初期定数・各モジュールの関数シグネチャを確定する。
+  - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_smoke.py`
+- [ ] `S2-2` `[Assistant可]`（`S2-1` 後）: 合成ダミーセッション生成器と最小フィクスチャ作成
+  - 対象: `stitcher/synthetic.py`, `stitcher/tests/test_synthetic.py`, `samples/minimal_v02/`（数十 KB 以内の極小フィクスチャ 1 セット）
+  - 固定 seed で吹き出し・写真風領域・動くスタンプ模倣・単色背景・日付区切り（35〜90px）・`full`（ヘッダ/フッタ模倣付き）と `captureRoi` の混在・欠損フレーム・重複フレーム・単一/分割 ZIP を生成できるようにする。
+  - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_synthetic.py`
 - [ ] `S2-3a` `[Assistant可]`（`S2-1` 後）: CRC-32 検証と `file` パス検証の実装
   - 対象: `stitcher/crc_and_path.py`, `stitcher/tests/test_crc_and_path.py`
-  - IEEE CRC-32（エンコード後画像バイト列全体、`format(zlib.crc32(data), "08x")`、テストベクタ `"123456789"` → `"cbf43926"`）と、`file` 正規表現（`^frames/\d{5,}\.(webp|png)$`、`"%05d".format(index)` 一致、`imageFormat` 拡張子対応、シンボリックリンク拒否）を実装・単体テストする。
+  - IEEE CRC-32（`"123456789"` → `"cbf43926"`）と、`file` 正規表現（`^frames/\d{5,}\.(webp|png)$`、`"%05d".format(index)` 一致、`imageFormat` 拡張子一致、シンボリックリンク拒否）を実装する。
+  - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_crc_and_path.py`
 - [ ] `S2-3b` `[Assistant可]`（`S2-1` 後）: `adjustments.json` ローダ＆厳格バリデータの実装
   - 対象: `stitcher/adjustments.py`, `stitcher/tests/test_adjustments.py`
-  - [session-format.md](session-format.md) の 4 エラー条件（`toIndex <= fromIndex`、`capture.jsonl` 未存在 index、半開区間 `[fromIndex, toIndex)` 重複、非整数/`dy < 0` → 項目番号とペア付きでエラー停止）および `dy >= baseRoi高さ` の警告を実装・単体テストする。
-- [ ] `S2-3c` `[Assistant可]`（`S2-3a` 後）: セッションフォルダ／安全 ZIP ローダの実装
+  - [session-format.md](session-format.md) の 4 エラー条件（項目番号とペア付きエラー）および `dy >= baseRoi高さ` 警告を実装する。
+  - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_adjustments.py`
+- [ ] `S2-3c` `[Assistant可]`（`S2-3a` 後）: セッションフォルダ／単一 ZIP／分割 ZIP ローダの実装
   - 対象: `stitcher/session_loader.py`, `stitcher/tests/test_session_loader.py`
-  - `session.json`（`formatVersion: "0.2"`, `direction: "down"`）と `capture.jsonl`（不完全最終行は警告破棄、CRC 不一致・欠損画像は欠損フレーム扱い）を読み込む。
-  - ZIP 入力時は許可エントリ名（`session.json`, `capture.jsonl`, `adjustments.json`, `frames/\d{5,}\.(webp|png)`）の通常ファイルのみを受け付け、シンボリックリンク属性・`..`・絶対パス・`\`・展開先外パスを二重検証で拒否する（Zip Slip 対策）。
+  - フォルダ・単一 ZIP・500 フレーム分割 ZIP（`part001.zip` からの連番自動検出および複数指定）をホワイトリスト検証付きで読み込み、不完全最終行の警告破棄・CRC 不一致/欠損フレーム判定を行う。
+  - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_session_loader.py`
 - [ ] `S2-4` `[Main]`（`S2-2`, `S2-3a〜c` 後）: 重なり推定エンジンの実装
   - 対象: `stitcher/overlap.py`, `stitcher/tests/test_overlap.py`
-  - [architecture.md](architecture.md) の 1/2 粗探索→等倍 ±4px 再評価、1 次/2 次探索窓、輝度＋縦エッジ、横 5 列×縦パッチ低分散除外＋Trimmed Mean SAD、`HIGH`/`LOW`/`FAILED` 判定、`dy ≈ 0` 重複破棄（破棄時は直前の有効基準フレームを維持）、`i↔i+2` 直接照合復旧を実装する。
-- [ ] `S2-5` & `S2-6` `[Main]`（`S2-4` 後）: `adjustments` 統合・スマート改ページ PDF・CLI 実装
+  - 1/2 粗探索→等倍 ±4px 再評価、1 次/2 次探索窓、輝度＋縦エッジ、横 5 列×縦パッチ低分散除外＋Trimmed Mean SAD、`HIGH`/`LOW`/`FAILED` 判定、`dy ≈ 0` 重複破棄（直前の有効基準フレーム維持）、`i↔i+2` 復旧を実装する。
+  - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_overlap.py`
+- [ ] `S2-5` `[Main]`（`S2-4` 後）: `baseRoi` 統合計算・診断 `report.json`・継ぎ目プレビュー画像出力
+  - 対象: `stitcher/assembler.py`, `stitcher/tests/test_assembler.py`
+  - 全フレーム（`full` / `captureRoi`）から `baseRoi` 範囲のみを出力対象として統合し（ヘッダ・フッタ除外）、`adjustments.json` 優先適用（`dy == 0` 起点維持、`toIndex > fromIndex` スキップ）、`report.json`（上位候補 `dy` 付き）、`LOW`/`FAILED` 区間の継ぎ目比較プレビュー PNG 出力を実装する。
+  - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_assembler.py`
+- [ ] `S2-6` `[Main]`（`S2-5` 後）: スマート改ページ・可変長ページ PDF 順次出力と CLI 実装
   - 対象: `stitcher/pdf_writer.py`, `stitcher/cli.py`, `stitcher/tests/test_pdf_and_cli.py`
-  - `adjustments.json` 優先適用（`dy == 0` 起点維持、`toIndex > fromIndex` スキップ接続）、スマート改ページ PDF 主出力（数百〜数千フレームで OOM にならないよう全結合画像を一括保持せずページ単位で順次生成・書き出し）、分割 PNG/WebP 副出力、警告レポート・終了コードを実装する。
+  - 横幅 `baseRoi` 固定・縦可変長ページのスマート改ページ（目標 3000px、日付区切り孤立防止、1.3 倍延長・強制分割警告）、ページ単位の順次レンダリング・書き出し（OOM 防止）、分割 PNG/WebP 副出力、CLI 引数・終了コード（`0`/`1`/`2`）を実装する。
+  - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_pdf_and_cli.py`
 - [ ] `S2-7` `[Assistant可]`（`S2-6` 後、`[Main]` レビュー）: 合成データ通し回帰テストの拡充・実行回収
   - 対象: `stitcher/tests/test_regression.py`
-  - 動くスタンプ・写真・単色背景区間で継ぎ目ズレ 0 件、低信頼度警告、クラッシュ途切れ JSONL・不正 `adjustments.json`・Zip Slip 拒否を通しで検証する。
+  - 動くスタンプ・写真・単色背景での継ぎ目ズレ 0 件、分割 ZIP 入力、`LOW`/`FAILED` 時の `report.json`＋継ぎ目プレビュー出力→`adjustments.json` 再実行での解決、各種不正入力拒否を通しで検証する。
+  - 完了確認: `.venv/bin/python -m pytest -q`
 
-## 6. Step 1: `android/` 最小撮影ロガー（Phase 0 結果で詳細確定）
+## 7. Step 1: `android/` 最小撮影ロガー（Phase 0 結果で表を埋めて着手）
 
-### Phase 0 で確定する項目
+クラス構成は第 3 節で固定済みです。Phase 0 完了時に下表の「確定結果」を埋めるだけで迷わず実装に入れます。
+
+### Phase 0 で確定するパラメータ表
 
 | Phase 0 項目 | 確定対象 | 現状の仮案 | 確定結果 |
 | --- | --- | --- | --- |
 | `P0-1` | 撮影最短間隔・リトライ設定 | 300→600→1200ms バックオフ、最大 3 回 | 未確定 |
 | `P0-2` | オーバーレイ写り込み対策 | ROI 外配置（必要に応じ撮影直前 `INVISIBLE` 化） | 未確定 |
 | `P0-3` | 輝度最小化の採否 | RGB 変化なしなら検討、変化ありなら不採用 | 未確定 |
-| `P0-4` | 転送の第一経路 | `adb pull` 第一候補、ZIP+SAF 必須代替 | 未確定 |
+| `P0-4` | 転送の第一経路 | `adb pull` 第一候補、分割対応 ZIP+SAF 必須代替 | 未確定 |
 | `P0-5` | サイドロード解除手順 | Android 13+ 制限付き設定解除手順の文書化 | 未確定 |
 | `P0-6` | 終端ホールド実装方式 | 単一ストローク vs `continueStroke()` 分割 | 未確定 |
 | `P0-7` | スワイプ開始座標・速度 | X=50%、ドラッグ 400ms、終端ホールド 120ms | 未確定 |
 | `P0-8` | `settleWaitMs` | 900ms（800〜1000ms） | 未確定 |
-| `P0-9` | `imageFormat` 既定値 | `WEBP_LOSSLESS`（遅延大なら `PNG`） | 未確定 |
+| `P0-9` | `imageFormat` と保存 I/O 方式 | `WEBP_LOSSLESS`（遅延大なら `PNG`、必要時のみ上限付き非同期 I/O） | 未確定 |
 
-### ドラフトタスク（Phase 0 完了後に `[Main]` が 1〜2 ファイル単位へ詳細化）
+### タスク一覧（`P0-0` の共通骨格上に実装）
 
-- [ ] `S1-1` `[Main]`: Kotlin Android プロジェクト初期化（`minSdk 30`、外部 CV ライブラリなし）
-- [ ] `S1-2` `[Main]`: `AccessibilityService` とフローティング停止ボタン（ROI 外配置、`FLAG_KEEP_SCREEN_ON`、サイレントモード推奨案内）
-- [ ] `S1-3` `[Main]`: `dispatchGesture()` による下向きステップスクロール（`baseRoi` 高さ 38%、Phase 0 確定のホールド方式）
-- [ ] `S1-4` `[Main]`: `takeScreenshot()` 撮影・バックオフリトライ・`HardwareBuffer`/`Bitmap` の try-finally（`use`）解放
-- [ ] `S1-5` `[Main]`: 永続化パイプライン（`session.json` 初回作成・以降不変、`*.tmp` 書込 → `sync()` → atomic rename → `capture.jsonl` 追記＋`sync()`、IEEE CRC-32［`%08x`, `Locale.US`］、先頭 3 枚 `full` / 通常 `captureRoi`。保存 I/O 方式は `P0-1`・`P0-9` 実測に基づき確定）
-- [ ] `S1-6` `[Main]`: 停止条件判定（`cropRect` 基準で ROI 中央 70% を 64×128 グレースケール化し MAD < 2.0 が 2 回連続［縮小用バッファ再利用による GC 抑制、最下部の動くスタンプ対策の要否検討を含む］／最大フレーム数／最大時間／空き容量 1GB 未満／`THERMAL_STATUS_SEVERE` 以上／手動停止 → すべて `event: "pause"`＋`reason`）
-- [ ] `S1-7` `[Main]+[Human]`: 転送機能（`adb pull` 対応＋無圧縮 ZIP［500 枚分割可］＋SAF 保存／共有）と実機 30 フレーム以上完走テスト
+- [ ] `S1-1` `[Main]`: `RoiPrefs` と `OverlayController` 実装（画面比率の初期枠＋開始前オーバーレイの上下 2 本ガイド線ドラッグ調整＋`SharedPreferences` 保存、撮影中の ROI 外停止ボタン、`FLAG_KEEP_SCREEN_ON`）
+- [ ] `S1-2` `[Main]`: `MainActivity` 実装（アクセシビリティ有効化導線、`P0-5` 解除手順案内、サイレントモード推奨案内、セッション一覧表示）
+- [ ] `S1-3` `[Main]`: `ScrollDispatcher` 実装（`baseRoi` 高さ 38% の下向きステップスクロール、`P0-6`・`P0-7` 確定方式）
+- [ ] `S1-4` `[Main]`: `CaptureAccessibilityService` 撮影ループと `takeScreenshot()` リトライ・`HardwareBuffer`/`Bitmap` 確実解放（`use`）
+- [ ] `S1-5` `[Main]`: `FramePersistence` 実装（`session.json` 生成、`*.tmp`→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32［`%08x`, `Locale.US`］、先頭 3 枚 `full` / 通常 `captureRoi`）
+- [ ] `S1-6` `[Main]`: `BottomDetector` とリソース監視実装（`cropRect` 基準 `baseRoi` 中央 70% の 64×128 再利用バッファ MAD < 2.0 が 2 回連続、最大フレーム数［初期 1000・設定変更可］、最大時間、空き容量 1GB 未満、`THERMAL_STATUS_SEVERE` 以上、手動停止 → すべて `event: "pause"`＋`reason`）
+- [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト
 
-## 7. Step 3: 長時間運用・再開・手動微調整（Step 1 + Step 2 統合）
+## 8. Step 3: 長時間運用・再開・手動微調整（Step 1 + Step 2 統合）
 
 - [ ] `S3-1` `[Main]`: Android 再開フロー実装（一時停止中操作禁止の UI 案内、残留 `*.tmp` 削除、不完全最終行切詰め、孤立画像上書き、`resume`［`user_resume` / `crash_recovery`］記録、最下部判定カウンタリセット＋スクロール前 `full` アンカー 1 枚目撮影＆カウント除外）
-- [ ] `S3-2` `[Main]`: PC 側再開境界照合（`dy ≈ 0` 重複破棄、わずかなずれの自動復帰、`dy < 0` 等の `FAILED` 検出）と `adjustments.json` 手動微調整の再実行確認
-- [ ] `S3-3` `[Human]+[Main]`: 実機数百フレーム完走・中断/クラッシュ再開・PDF 出力の通し検証
+- [ ] `S3-2` `[Main]`: PC 側再開境界照合（`dy ≈ 0` 重複破棄、わずかなずれの自動復帰、`dy < 0` 等の `FAILED` 検出＋継ぎ目プレビュー出力）と `adjustments.json` 手動微調整の再実行確認
+- [ ] `S3-3` `[Human]+[Main]`: 実機数百フレーム完走・分割 ZIP 転送・中断/クラッシュ再開・可変長 PDF 出力の通し検証

@@ -128,12 +128,25 @@ Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sy
 4. `capture.jsonl` に行があるのに画像が欠損または `crc32` 不一致 → 欠損フレームとして扱い、PC 側は `i↔i+2` 復旧へ回す。
 5. `capture.jsonl` の最終行が JSON として不完全 → Android 側は再開時にその行を切り詰めて有効な最終 `index` から再開（`resume` イベントの `reason: "crash_recovery"` を記録）し、PC 側も警告ログを出してその行を破棄する。
 
-### パス検証と ZIP 展開時の安全対策
+### パス検証と ZIP アーカイブ仕様（単一・分割・Zip Slip 対策）
 
+#### `file` パス検証
 - `frame` 行の `file` は、`^frames/\d{5,}\.(webp|png)$` に一致する POSIX 相対パスに限定します（絶対パス、`../`、`\`、ドライブ名等は自動的に拒否）。
 - 数字部分が `"%05d".format(index)`（Python: `f"{index:05d}"`）と文字列一致し、かつ拡張子が `session.json` の `imageFormat` に対応することを確認します。
 - `frames/` または対象画像ファイルがシンボリックリンクである場合、PC 側（`stitcher/`）はエラーで拒否します。
-- ZIP を `stitcher/` 側で展開する場合は、展開前に全エントリ名を検査し、絶対パス・`..`・展開先セッションフォルダ外を指すエントリを拒否します（Zip Slip 対策）。
+
+#### ZIP アーカイブ形式（無圧縮・500 フレーム分割対応）
+- 圧縮方式は無圧縮（`STORE`）とします（画像は既に WebP / PNG で圧縮済みのため）。
+- アーカイブ内のパスはすべてセッションルート直下の相対パス（`session.json`, `capture.jsonl`, `frames/00000.webp` 等）で格納します。
+- **単一 ZIP**: `<session_id>.zip` に `session.json`、`capture.jsonl`、全 `frames/*` を格納します。
+- **分割 ZIP（500 フレーム単位）**: `<session_id>.part001.zip`, `<session_id>.part002.zip`, ...（3 桁ゼロ埋め・1 始まり）に分割します。
+  - **`part001.zip`**: `session.json` ＋ `capture.jsonl`（エクスポート時点の全文）＋ 先頭チャンクの `frames/*`
+  - **`part002.zip` 以降**: 該当チャンクの `frames/*` のみ（メタデータは重複格納しない）
+  - この構成により、全パートを同一フォルダへ展開するだけで衝突なく元のセッションフォルダが復元できます。また `stitcher/` はセッションフォルダ・単一 ZIP・分割 ZIP（`part001.zip` 指定で同フォルダの連番 `partNNN.zip` を自動検出、または複数パス指定）の直接読み込みに対応します。
+
+#### ZIP 読み込み・展開時の安全対策（ホワイトリスト方式）
+- ZIP 内のエントリは `^(session\.json|capture\.jsonl|adjustments\.json|frames/\d{5,}\.(webp|png))$` に一致する通常ファイルのみを受け付けます。
+- シンボリックリンク属性のエントリ、`..` や絶対パス表現や `\` を含むエントリ、および展開先ディレクトリ配下から外れるパスは展開前にすべてエラーで拒否します（Zip Slip 対策）。
 
 ### 再開直後のアンカー撮影
 
@@ -176,6 +189,47 @@ Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sy
       "reason": "フレーム 21 の CRC 不一致による欠損のため 20→22 で接続",
       "updatedAt": "2026-12-21T21:12:00+09:00"
     }
+  ]
+}
+```
+
+## 診断レポート（report.json・PC 側出力）
+
+`stitcher/` は元セッションデータを書き換えず、指定された出力先（`--report <path>`）に結合診断レポートを出力できます。`LOW` / `FAILED` 区間の候補 `dy` を記録し、継ぎ目比較プレビュー画像（`--seam-previews <dir>`）と組み合わせて `adjustments.json` の作成を補助します。
+
+```json
+{
+  "formatVersion": "0.2",
+  "sessionId": "20261221-sample-001",
+  "generatedAt": "2026-12-21T21:05:00+09:00",
+  "summary": {
+    "totalFrames": 35,
+    "usedFrames": 33,
+    "dedupFrames": 1,
+    "missingFrames": 1,
+    "manualOverrides": 0,
+    "lowConfidenceCount": 1,
+    "failedCount": 0,
+    "pageCount": 8
+  },
+  "transitions": [
+    {
+      "fromIndex": 12,
+      "toIndex": 13,
+      "dy": 740,
+      "confidence": "LOW",
+      "score": 4.82,
+      "margin": 0.06,
+      "candidates": [
+        {"dy": 740, "score": 4.82},
+        {"dy": 742, "score": 5.11}
+      ],
+      "previewFile": "seam_00012_00013.png",
+      "warnings": ["low_margin"]
+    }
+  ],
+  "pages": [
+    {"pageNumber": 1, "topPx": 0, "bottomPx": 2984, "heightPx": 2984, "forcedBreak": false}
   ]
 }
 ```

@@ -280,3 +280,30 @@
 - `LICENSE` ファイルの削除を確認。更新した 3 ファイル（`docs/plan.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
 - 全 Markdown の相対リンク・アンカー 100 件すべてエラー 0 件、`devlog-0001.md` の全 11 セッション見出しを確認。
 - Windows 側 `git.exe status --short` で対象 4 件のみ（`D LICENSE`、`M` 3 ファイル）を確認。
+
+## user-20261221-c8f4j2
+
+- 日時：2026-12-21 21:38 +09:00
+- 担当：ユーザー（実装前仕様・計画の事前確定・記録：Antigravity / Gemini）
+- テーマ：実装開始後に迷いやすい未決仕様 5 点＋周辺設計・環境分担の事前確定
+- 作業識別子：plan, architecture, session-format, phase0
+- 確認した統合先のコミット：`8fe577c`（`main`）
+- 前提・参照：[user-20261221-g7n3p5](#user-20261221-g7n3p5)、[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)、[docs/plan.md](../plan.md)、[AGENTS.md](../../AGENTS.md)
+- 引継ぎ：実機計測（Phase 0 の 9 項目）以外の設計・入出力形式・環境分担・クラス/モジュール構成をすべて事前確定済み。これ以降は実装中に仕様で迷わず `P0-0` または `S2-1` からそのまま着手可能。
+
+### [DECISION] 実装前の未決 5 点および構造・運用方針の確定
+
+- 承認内容と根拠：ユーザーの選択（A1〜A5）により、実装開始後の手戻り・混乱を防ぐため以下を事前確定し、それぞれの正本文書へ反映。
+  1. **Android `baseRoi` 設定方式**: 画面高さ比率の初期枠をベースに、開始前オーバーレイの上下 2 本のガイド線で調整し `SharedPreferences` に保存して再利用する。あわせて結合出力（PDF・分割画像）に採用する縦範囲は `full`・`captureRoi` とも元画面座標の `baseRoi` に統一し、ステータスバー・ヘッダ・下部入力欄の混入を防ぐ。
+  2. **PDF ページサイズ方式**: 横幅は `baseRoi` 幅に固定し、縦は改ページ位置ごとの可変長ページ（余白パディングなし、ページ単位の順次レンダリング・書き出しで OOM 防止）。
+  3. **手動微調整（`adjustments.json`）の補助**: GUI は作らず、診断レポート `report.json`（上位候補 `dy` リスト等）と `LOW` / `FAILED` 区間の継ぎ目比較プレビュー画像（`--seam-previews <dir>`）を CLI 出力する。
+  4. **500 フレーム分割 ZIP 仕様**: 無圧縮（`STORE`）で `<session_id>.part001.zip` に `session.json`＋`capture.jsonl` 全文＋先頭フレーム群、`part002.zip` 以降はフレーム群のみを格納（同一フォルダ展開で衝突なく復元可、`stitcher/` もフォルダ・単一 ZIP・分割 ZIP の直接読込に対応）。
+  5. **ビルド・テスト実行環境の分担**: Android（`android/`）は Windows 側（Android Studio / JDK / `adb.exe`）でビルド・実機操作し、Python（`stitcher/`）は WSL2 側の `.venv` で実行・テストする。
+  - あわせて事前固定した構造：`android/` のパッケージ名（`io.github.otaskannoy.linechatarchiver`）と本体クラス構成＋Phase 0 専用 `probe` サブパッケージ分離、`stitcher/` の設定クラス `StitchConfig` を含む全モジュール分割と CLI オプション確定、`samples/` の最小フィクスチャ（`samples/minimal_v02/` のみコミット、テスト用大量データは `tmp_path` に固定 seed で動的生成）方針。
+- 適用範囲と反映先：`docs/architecture.md`、`docs/session-format.md`、`docs/plan.md`、`AGENTS.md`、`docs/devlog/devlog-0001.md`、`docs/devlog/handover.md`
+
+### [FACT] 反映後の確認結果
+
+- 更新した 6 ファイル（`docs/architecture.md`, `docs/session-format.md`, `docs/plan.md`, `AGENTS.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）すべての UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
+- 全 Markdown 相対リンク・アンカー 101 件すべてエラー 0 件、`docs/session-format.md` 内 JSON ブロック 3 件（`session.json`, `adjustments.json`, `report.json`、すべて `formatVersion: "0.2"`）・JSONL ブロック 1 件（7 行）のパース成功を確認。
+- Windows 側 `git.exe status --short` で対象 6 ファイルのみ変更（`M`）を確認。
