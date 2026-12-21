@@ -31,6 +31,7 @@ docs/devlog/
 - **Git 操作（`status` / `diff` / `add` / `commit` / `push` / `fetch` など）は Windows 側の Git を使用します。**
 - 改行コードは `.gitattributes` で基本 CRLF（`gradlew`・`*.sh` は LF）に揃えています。WSL 側 Linux `git` では変更操作（`add` / `commit` / `checkout` など）を行いません。
 - ログの検索には `rg` / `grep`、または Windows 側の `git grep` を使います。
+- Pull Request を更新（新規コミットを push）したときは、PR コメントに単独行で `/gemini review` を付けてコードレビューをトリガーします。
 
 ## 4. 作業の開始と終了
 

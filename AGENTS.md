@@ -34,6 +34,7 @@ line-chat-archiver/
 
 - **Git 操作は Windows 側を使用する。** WSL 側の Linux `git` でステージ・コミット・チェックアウト等の書き込み操作を行わない。
 - 改行コードは `.gitattributes` に従い、基本 **CRLF（UTF-8）**、`gradlew`・`*.sh` は **LF** とし、ファイル内で混在させない。
+- **PR 更新時のレビュー依頼**: Pull Request のブランチへ新規コミットを push して PR を更新したときは、PR コメントに単独行で `/gemini review` を付けてコードレビューをトリガーする。
 
 ## 厳守・禁止事項
 

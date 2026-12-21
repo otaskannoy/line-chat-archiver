@@ -231,3 +231,26 @@
 
 - 変更した 3 ファイル（`docs/plan.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
 - 全 Markdown の相対リンク・アンカー 89 件すべてエラー 0 件、`devlog-0001.md` の全 9 セッション見出しを確認。
+
+## user-20261221-w4x9k1
+
+- 日時：2026-12-21 21:10 +09:00
+- 担当：ユーザー（PR #2 再レビュー反映・ルール追記・更新・記録：Antigravity / Gemini）
+- テーマ：PR 更新時の `/gemini review` ルール化と PR #2 再レビュー指摘 2 点の反映
+- 作業識別子：setup-rules, plan, pr-2
+- 確認した統合先のコミット：`80c4ac3`（`docs/implementation-plan`、PR #2）
+- 前提・参照：[user-20261221-v2q6b8](#user-20261221-v2q6b8)、[AGENTS.md](../../AGENTS.md)、[docs/devlog/README.md](README.md)、[docs/plan.md](../plan.md)（PR #2 `gemini-code-assist[bot]` 第 2 回レビュー）
+- 引継ぎ：`/gemini review` 運用ルールと PR #2 再レビュー指摘 2 点をまとめてコミット・push し、PR #2 へ `/gemini review` をコメント投稿して再レビュー依頼済み。
+
+### [DECISION] PR 更新ルール明文化および PR #2 再レビュー指摘 2 点の反映
+
+- 承認内容と根拠：ユーザーの指示により、以下をまとめて反映。
+  1. Pull Request のブランチへ新規コミットを push して PR を更新したときは、PR コメントに単独行で `/gemini review` を付けてコードレビューをトリガーする運用ルールを明文化（`AGENTS.md` / `docs/devlog/README.md`）。
+  2. `S2-3`（`docs/plan.md`）: Zip Slip 対策について、ZIP エントリのシンボリックリンク属性の事前拒否＋相対パスの字面的検証（`..`・絶対パス表現・`\` 禁止）＋`os.path.commonpath` 等による二重検証を明記。
+  3. `S1-6`（`docs/plan.md`）: 最下部の動くスタンプ等の動的領域を除外する判定（ブロック単位の Trimmed MAD 等）の検討をドラフトタスクに追記（設計 v0.2 本体は未変更、Phase 0 後に確定）。
+- 適用範囲と反映先：`AGENTS.md`、`docs/devlog/README.md`、`docs/plan.md`、`docs/devlog/devlog-0001.md`、`docs/devlog/handover.md`
+
+### [FACT] 反映後の確認結果
+
+- 変更した 5 ファイル（`AGENTS.md`, `docs/devlog/README.md`, `docs/plan.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
+- 全 Markdown の相対リンク・アンカー 93 件すべてエラー 0 件、`devlog-0001.md` の全 10 セッション見出しを確認。

@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-21
-- 反映済み位置：[user-20261221-v2q6b8（PR #2 レビュー指摘 3 点の docs/plan.md への反映）](devlog-0001.md#user-20261221-v2q6b8)
+- 反映済み位置：[user-20261221-w4x9k1（PR 更新時の /gemini review ルール化と PR #2 再レビュー指摘 2 点の反映）](devlog-0001.md#user-20261221-w4x9k1)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
