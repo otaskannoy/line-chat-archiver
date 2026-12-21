@@ -17,11 +17,12 @@ LINEのトーク履歴を、吹き出し・写真・スタンプ・日付など�
 line-chat-archiver/
 ├─ android/   # Kotlin製の自動撮影ロガー（予定）
 ├─ stitcher/  # Python製の結合・PDF出力ツール（予定）
-├─ docs/      # 設計書
+├─ docs/      # 設計書・開発ログ
+│  └─ devlog/ # 開発ログ・引継ぎサマリ
 └─ samples/   # 合成ダミーデータのみ
 ```
 
-設計の詳細は [docs/architecture.md](docs/architecture.md) を参照してください。
+設計の詳細は [docs/architecture.md](docs/architecture.md) を参照してください。開発ログと現在の引継ぎは [docs/devlog/handover.md](docs/devlog/handover.md)（運用ルールは [docs/devlog/README.md](docs/devlog/README.md)）を確認してください。
 
 ## 現在の状態
 

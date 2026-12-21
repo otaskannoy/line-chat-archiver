@@ -1,0 +1,44 @@
+# AGENTS.md
+
+本リポジトリで作業する LLM / エージェント向けの作業規則です。
+
+## プロジェクト概要と構成
+
+LINE のトーク履歴を画面で見たままローカル保存するための個人用ツール（1 リポジトリ 2 段構成）。
+
+```text
+line-chat-archiver/
+├─ android/       # Kotlin 製の自動撮影ロガー（予定・外部 CV ライブラリなし）
+├─ stitcher/      # Python 製の結合・PDF 出力ツール（予定）
+├─ docs/          # 設計書
+│  └─ devlog/     # 開発ログ・引継ぎサマリ
+└─ samples/       # 合成ダミーデータのみ
+```
+
+## 主要ドキュメント
+
+- 設計仕様: [docs/architecture.md](docs/architecture.md)
+- セッション形式: [docs/session-format.md](docs/session-format.md)
+- 開発ログ運用ガイド: [docs/devlog/README.md](docs/devlog/README.md)
+- 引継ぎサマリ（作業再開の入口）: [docs/devlog/handover.md](docs/devlog/handover.md)
+
+## 開発ログ運用
+
+- **開始時**: [docs/devlog/handover.md](docs/devlog/handover.md) と、その反映済み位置より後に追記された未反映セッションを必ず確認する。必要に応じ作業識別子（`phase0` 等）で `docs/devlog/devlog-*.md` を検索する。
+- **終了時**: ファイル変更・調査・検証を伴う作業では、**原則毎回必ず**現行巻（最大連番の `docs/devlog/devlog-*.md`）末尾にセッションを追記し、同じタイミングで `docs/devlog/handover.md` の最終更新日・反映済み位置・進行中の作業を更新する（質問への単発回答など、作業成果や確認結果を伴わない場合のみ省略可）。
+- **担当 AI の必須記載**: セッションの `担当` 欄には、作業した **AI ツール名・モデル名・役割** を必ず明記する（モデル名が不明な場合は「不明」と記し、推測しない）。
+- 詳細・テンプレートは [docs/devlog/README.md](docs/devlog/README.md) を参照する。
+
+## Git と改行コード
+
+- **Git 操作は Windows 側を使用する。** WSL 側の Linux `git` でステージ・コミット・チェックアウト等の書き込み操作を行わない。
+- 改行コードは既存ファイルに合わせて **CRLF（UTF-8）** に統一し、LF と CRLF を混在させない。
+
+## 厳守・禁止事項
+
+- 実 LINE キャプチャ画像、セッションデータ、出力 PDF、個人情報・認証情報を Git に入れず、開発ログにも記載せず、外部 LLM へ送信しない。テストには `samples/` の合成ダミーデータのみを使う。
+- 元画像と `session.json` は不変とする。手動微調整は別ファイル `adjustments.json` に保存する。
+- `android/` には外部 CV ライブラリを追加しない。
+- 既存テストの期待値を根拠なく書き換えない。テストを削除・スキップしない。
+- 実行していないテストを「成功した」と報告しない。
+- 仕様が不明・曖昧な点や、前提と異なる挙動を見つけた場合は、推測で実装を進めずに報告して確認を取る。
