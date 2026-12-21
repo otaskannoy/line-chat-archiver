@@ -307,3 +307,48 @@
 - 更新した 6 ファイル（`docs/architecture.md`, `docs/session-format.md`, `docs/plan.md`, `AGENTS.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）すべての UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
 - 全 Markdown 相対リンク・アンカー 101 件すべてエラー 0 件、`docs/session-format.md` 内 JSON ブロック 3 件（`session.json`, `adjustments.json`, `report.json`、すべて `formatVersion: "0.2"`）・JSONL ブロック 1 件（7 行）のパース成功を確認。
 - Windows 側 `git.exe status --short` で対象 6 ファイルのみ変更（`M`）を確認。
+
+## user-20261221-jgl0cw
+
+- 日時：2026-12-21 21:46 +09:00
+- 担当：ユーザー（plan.md レビュー・技術検証・記録：Claude Code / Claude Opus 5.5）
+- テーマ：`docs/plan.md` と関連仕様変更（`361852e..cfa5feb`）のレビュー
+- 作業識別子：review-plan-1, step2-stitcher
+- 確認した統合先のコミット：`cfa5feb`（`main`）
+- 前提・参照：[user-20261221-c8f4j2](#user-20261221-c8f4j2)、[docs/plan.md](../plan.md)、[docs/session-format.md](../session-format.md)、[docs/architecture.md](../architecture.md)
+- 引継ぎ：下記 `[PROPOSAL]` はユーザー未承認。`S2-1`（骨格確定）・`S2-6`（PDF 出力）着手前に判断が必要な点を含む。
+
+### [FACT] 技術検証と確認結果
+
+- Pillow 13.0.0（作業用一時 venv）の `PdfImagePlugin._save` は、`save_all=True` 時に `append_images` の全要素をリストへ集めてから書き出す実装であることをソースで確認。ページ画像を生成しながら渡しても、読み込んだ画素データは保存完了まで解放されない。
+- 同環境で、既存 PDF に `save(path, append=True, resolution=420)` で 1 ページずつ追記でき、高さの異なるページ（300px / 200〜202px）を混在させて 4 ページの PDF になることを確認。
+- `docs/plan.md` の節番号参照に誤りがある（第 1 節で確定表を「第 6 節」、クラス構成を「第 6 節」としているが、実際は確定表が第 7 節、クラス構成が第 3 節）。
+- `docs/plan.md` のモジュール一覧に `stitcher/__main__.py` がなく、`python -m stitcher` の CLI 仕様と整合しない。
+- GitHub リポジトリは公開（`PUBLIC`）で、`LICENSE` 削除後はライセンス未設定。
+
+### [PROPOSAL] 計画への補足（未承認）
+
+- PDF の省メモリ順次出力は `save_all` + `append_images` ではなく、1 ページ目を通常保存し 2 ページ目以降を `append=True` で追記する方式に固定し、`S2-6` にメモリ使用量の上限テストを加える。
+- 分割 ZIP の各パートが含むフレームを `index` 範囲（`partNNN` = `[500×(N−1), 500×N)`）で定義し、`capture.jsonl` から期待されるパートが欠けている場合は欠損フレーム復旧ではなく入力エラー（終了コード `2`）とする。
+- 未解決 `FAILED` 時（終了コード `1`）に PDF を出力するか、`LOW` のみの場合の終了コードを明記する。
+- `stitcher/` は `stitcher/pyproject.toml` + `stitcher/src/stitcher/`（`__main__.py` を含む）+ `stitcher/tests/` の src レイアウトとする。
+- ZIP はアプリが生成したものだけを直接読み込み対象とし、ディレクトリエントリ（`frames/`）は無視・同名エントリ重複は拒否、と明記する。ZIP 内と `--adjustments` の両方に `adjustments.json` がある場合の優先順位も決める。
+
+### [FACT] リポジトリ公開の理由（ユーザー説明）
+
+- リポジトリを公開（`PUBLIC`）にしているのは GitHub Actions を利用するため。ライセンス未設定のまま公開を継続する（上記 `[FACT]` のライセンス指摘は対応不要）。Actions のログ・成果物も公開されるため、ワークフローでは `samples/` と合成データのみを扱う。
+
+### [FACT] 追加検証：Pillow の PDF 画像圧縮方式
+
+- Pillow 13.0.0 の `PdfImagePlugin` は `RGB` / `L` / `CMYK` 画像を `DCTDecode`（JPEG・非可逆）で埋め込む。`quality=95` や `subsampling=0` は反映される（1080×3000px の文字画像で 148KB → 228KB → 264KB）が、可逆にはならない。可逆なのは `1`（CCITT）と `P`（ASCIIHex・256 色）のみ。
+
+### [PROPOSAL] 推奨案（review-plan-1 の 1〜4、未承認）
+
+1. PDF：`stitcher/pdf_writer.py` に依存なしの最小 PDF ライター（`FlateDecode` 可逆圧縮・ページ単位で書き出し、最後に xref を書く）を実装する。可逆性とメモリ一定を同時に満たす。代替は Pillow の `append=True`（JPEG `quality=95`, `subsampling=0`）で、可逆な原本は分割 PNG/WebP 出力とする。どちらでも、ページ数を変えてピークメモリが増えないことを `S2-6` のテストで確認する。
+2. 分割 ZIP：`partNNN` は index `[500×(N−1), 500×N)` を格納。ファイル名の接頭辞は `sessionId` と一致必須。`capture.jsonl` の最大 index から必要なパート数を算出し、不足・余剰・範囲外フレームは終了コード `2`。Android 側のエクスポートは一時停止中のみ許可する。
+3. `FAILED`：`LOW` のみなら終了コード `0`（警告と `report.json`）。`FAILED` が残る場合は `-o` の PDF を書かず、`<stem>.draft.pdf`（未結合の継ぎ目で強制改ページ＋区切り帯）と `report.json`・継ぎ目プレビューを出力して終了コード `1`。
+4. `stitcher/`：`stitcher/pyproject.toml`、`stitcher/src/stitcher/`（`__main__.py` を含む）、`stitcher/tests/` の src レイアウト。`S2-1` の smoke テストにリポジトリ直下からの `python -m stitcher --help` 実行を含める。
+
+### [FACT] Issue 起票
+
+- 本セッションの指摘（PDF 出力方式、分割 ZIP 欠落検出、`FAILED` 時出力、src レイアウト、軽微 3 点）を GitHub Issue #4 に起票した。
