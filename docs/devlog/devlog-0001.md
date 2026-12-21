@@ -352,3 +352,38 @@
 ### [FACT] Issue 起票
 
 - 本セッションの指摘（PDF 出力方式、分割 ZIP 欠落検出、`FAILED` 時出力、src レイアウト、軽微 3 点）を GitHub Issue #4 に起票した。
+
+## user-20261221-yshlaa
+
+- 日時：2026-12-21 21:58 +09:00
+- 担当：ユーザー（Issue #4 コメント検討・技術検証・記録：Claude Code / Claude Opus 5.5）
+- テーマ：PDF の可逆圧縮サイズ実測と Issue #3 との重複整理
+- 作業識別子：review-plan-1, step2-stitcher
+- 確認した統合先のコミット：`1fd8215`（`main`）
+- 前提・参照：[user-20261221-jgl0cw](#user-20261221-jgl0cw)、GitHub Issue #3・#4
+- 引継ぎ：下記 `[PROPOSAL]` はユーザー未承認。反映時は Issue #3 と #4 をあわせて確認する。
+
+### [FACT] 合成ページでのサイズ比較
+
+- 作業用一時 venv（Pillow 13.0.0）で、1080×3000px の合成ページ（単色背景・吹き出し・文字・写真風ブロック）を各方式で圧縮した。写真風ブロックはランダム画像を拡大・ぼかしたもので、実データの傾向とは異なりうる。
+  - 生 RGB：9,720,000 B
+  - Flate（予測なし）：2,724,198 B
+  - PNG（Flate＋PNG 予測、`optimize=True`）：1,598,646 B
+  - WebP lossless（`method=6`）：1,006,928 B
+  - JPEG `quality=75`（Pillow 既定）：268,648 B
+  - JPEG `quality=95`, `subsampling=0`：770,015 B
+- PDF の `FlateDecode` は `/DecodeParms` の `/Predictor 15`（PNG 予測）に対応するため、PNG の IDAT データをそのまま埋め込めば PNG と同程度のサイズで可逆にできる。予測なしの Flate と比べて約 4 割小さい。
+
+### [FACT] Issue #3 との重複
+
+- 先行する Issue #3（Muse）と #4 が、パッケージ配置と `__main__.py`、`FAILED` 時の PDF 出力有無、`adjustments.json` の優先順位で重複している。#4 起票時に #3 を確認していなかった。
+- #3 にのみある項目：`S2-3b` の依存（有効 index 集合を引数で受けるシグネチャ）、Qwen4 依頼パケット（抜粋で渡す運用）、ZIP 展開後の総サイズ上限、分割 ZIP のエクスポート世代識別。
+
+### [PROPOSAL] 追加の推奨案（未承認）
+
+- PDF：可逆を既定とし、PNG 予測付き `FlateDecode`（PNG の IDAT を埋め込む方式）で書き出す。共有用にサイズを抑える `--pdf-compression jpeg` 等のオプションを設ける。最終判断は実データで手元計測する（実データは外部へ出さない）。
+- 分割 ZIP：ファイル名だけでの照合では古い世代のパート混入を防げないため、各パートに `export/partNNN.json`（`sessionId`, `exportId`, `partNumber`, `partCount`, index 範囲）を格納し、全パートの `exportId` 一致と `partCount` の充足を確認する。ホワイトリストに `^export/part\d{3}\.json$` を追加する。#4 の 2 番の提案（ファイル名照合）はこれで置き換える。
+
+### [FACT] Issue 返信
+
+- 本セッションのサイズ実測と Issue #3 との重複整理を、GitHub Issue #4 にコメントとして投稿した。
