@@ -1,0 +1,28 @@
+# 実データは絶対にGitへ入れない
+sessions/
+captures/
+output/
+*.session.zip
+session.json
+adjustments.json
+
+# Android
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
