@@ -2,17 +2,19 @@
 sessions/
 captures/
 output/
-*.session.zip
+*.zip
 *.pdf
 session.json
 capture.jsonl
 adjustments.json
+frames/
 
 # samples/ 配下の合成ダミーデータは追跡対象とする
 !samples/**/session.json
 !samples/**/capture.jsonl
 !samples/**/adjustments.json
 !samples/**/*.pdf
+!samples/**/frames/
 
 # Android
 .gradle/

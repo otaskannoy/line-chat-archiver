@@ -104,3 +104,36 @@
 - 全 11 ファイル（`.gitattributes`, `.gitignore`, `AGENTS.md`, `CLAUDE.md`, `README.md`, `stitcher/README.md`, `docs/architecture.md`, `docs/session-format.md`, `docs/devlog/README.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / CRLF 統一を確認（混在なし）。
 - 全 Markdown の相対リンク・アンカー 62 件すべてエラー 0 件、`docs/session-format.md` 内 JSON ブロック 2 件・JSONL ブロック 1 件（5 行）のパース成功を確認。
 - Windows 側 `git.exe check-ignore -v` で、`sessions/`・`output/`・ルート直下の `session.json` / `capture.jsonl` / `adjustments.json` / `*.pdf` は無視され、`samples/` 直下および `samples/s1/` 配下の同名ファイルは `!samples/**` で除外解除されることを確認。
+
+## user-20261221-k9t2w6
+
+- 日時：2026-12-21 20:36 +09:00
+- 担当：ユーザー（設計 v0.2 反映・記録：Antigravity / Gemini）
+- テーマ：Opus 再レビュー指摘（9 件＋補足）の反映と設計 v0.2 化
+- 作業識別子：review-opus-2, phase0
+- 確認した統合先のコミット：`04adfb9`（`main`）
+- 前提・参照：[user-20261221-r8k5v3](#user-20261221-r8k5v3)、[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：設計 v0.2 化と `.gitignore` 補強を反映完了（未コミット）。Windows 側 Git で差分確認・コミット後、Phase 0 実機検証へ進む。
+
+### [DECISION] 設計 v0.2 化および再レビュー指摘 #1〜#8 の反映
+
+- 承認内容と根拠：ユーザーの承認により、Opus 再レビュー指摘 #1〜#8 および追加 3 点を反映し、設計書・セッションフォーマットを `v0.2` に更新。
+  - `event` を `start` / `pause` / `resume` の 3 種に絞り、`reason` 列挙値（`crash_recovery` を含む）を定義。`frame.status` から `error` を削除し `ok` / `retry_ok` のみに統一。
+  - 再開時は最下部判定カウンタをリセットし、スクロール前に `full` でアンカー 1 枚目を撮影（最下部判定の連続カウントから除外）。
+  - `dy` の数式定義（フレーム `i+1` の `y` 行目 ＝ フレーム `i` の `y + dy` 行目）、`cropRect` 等の半開区間 `[left, right) × [top, bottom)`、`adjustments.json` の `toIndex > fromIndex` 許容を明記。
+  - Phase 0 全 9 項目すべてに判断基準を追記。
+  - 電源断耐性として「`*.tmp` 書き込み → `sync()` → atomic rename → `capture.jsonl` 追記＋`sync()`」の順と、再開時の残留 `*.tmp` 削除を明記。
+  - `.gitignore` に `frames/`・`*.zip`（`*.session.zip` を置換）と `!samples/**/frames/` を追加。
+  - `docs/architecture.md`、`docs/session-format.md`、`README.md` のバージョン表記を `v0.2`（`formatVersion: "0.2"`）に統一。
+- 適用範囲と反映先：`.gitignore`、`README.md`、`docs/architecture.md`、`docs/session-format.md`、`docs/devlog/devlog-0001.md`、`docs/devlog/handover.md`
+
+### [CORRECTION] 前回反映時の他 AI セッション本文への追記について
+
+- 元の記録：[user-20261221-lbnjdj](#user-20261221-lbnjdj)（Claude Code / Claude Opus 5.5 担当）
+- 訂正内容と根拠：`04adfb9` 反映時、ハッシュ差し替えに加えて amend 結果の補足を同セッションの `[FACT]`・`[PROPOSAL]` にも追記してしまった（担当欄は Claude Code のまま）。コミット済みのため元セッションは改変せず残し、今後は他 AI 担当セッションは最小差替えのみとし補足は自セッションへ追記する。
+
+### [FACT] 反映後の確認結果
+
+- 変更した 6 ファイル（`.gitignore`, `README.md`, `docs/architecture.md`, `docs/session-format.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
+- 全 Markdown の相対リンク・アンカー 66 件すべてエラー 0 件、`docs/session-format.md` 内 JSON ブロック 2 件（ともに `formatVersion: "0.2"`）・JSONL ブロック 1 件（7 行、全行の `type` / `status` / `event` 妥当性含む）のパース成功を確認。
+- 一時リポジトリに実ファイルを配置して `git status --short --ignored -uall` を実行し、`samples/frames/00000.webp`・`samples/s1/frames/00000.webp`・`samples/s1/session.json` は追跡対象（`??`）、`capture_part1.zip`・`sessions/s1/session.json`・`x/frames/00001.webp` は除外対象（`!!`）になることを確認。Windows 側 `git.exe status --short` でも対象 6 ファイルのみ変更（`M`）を確認。

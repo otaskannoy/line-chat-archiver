@@ -1,4 +1,4 @@
-# セッションフォーマット v0.1
+# セッションフォーマット v0.2
 
 Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッションフォルダの形式です。詳細な設計判断は [architecture.md](architecture.md) を参照してください。
 
@@ -22,9 +22,9 @@ Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッシ�
 - キー命名規則: `camelCase`
 - 文字コード: UTF-8
 - 時刻: ISO-8601（タイムゾーン付き、例: `2026-12-21T20:30:00+09:00`）
-- 座標系: 元画面左上を `(0, 0)` とし、矩形は `{ "left": int, "top": int, "right": int, "bottom": int }`（px 単位）
+- 座標系・矩形: 元画面左上を `(0, 0)` とし、矩形（`baseRoi` / `captureRoi` / `cropRect`）は `{ "left": int, "top": int, "right": int, "bottom": int }`（px 単位、**半開区間 `[left, right) × [top, bottom)`**。`right`・`bottom` は含まない。Android `Rect` および Python スライス `img[top:bottom, left:right]` と一致）
 - チェックサム: `crc32`（8 桁小文字 16 進文字列）
-- スクロール方向: `direction: "down"`（過去 → 最新、下向き。`dy > 0` を下方向への進行とする）
+- スクロール方向と `dy` の数式定義: `direction: "down"`（過去 → 最新、下向き）。元画面座標（px）において **「フレーム `i+1` の `y` 行目の内容 ＝ フレーム `i` の `y + dy` 行目の内容」** と定義する（下方向への進行が `dy > 0`）。
 
 ## session.json
 
@@ -32,7 +32,7 @@ Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッシ�
 
 ```json
 {
-  "formatVersion": "0.1",
+  "formatVersion": "0.2",
   "sessionId": "20261221-sample-001",
   "createdAt": "2026-12-21T20:30:00+09:00",
   "direction": "down",
@@ -77,10 +77,26 @@ Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッシ�
 
 ### 行の種類（`type`）
 
-- **`"frame"`**: 撮影したフレーム 1 枚ごとの記録。最初の 3 枚は `"imageType": "full"`、通常フレームは余白付き `"captureRoi"` を保存します。フレームごとに原点が異なるため、`imageType` と `cropRect` は必須です。
-  - `status`: `"ok"` | `"retry_ok"` | `"error"`
-- **`"event"`**: 開始・一時停止・再開・完了・エラーなどのセッションイベント記録。
-  - `event`: `"start"` | `"pause"` | `"resume"` | `"complete"` | `"error"`
+- **`"frame"`**: 画像ファイルの書き込み完了後にのみ記録する、撮影フレーム 1 枚ごとの記録。最初の 3 枚および再開直後のスクロール前 1 枚目は `"imageType": "full"`、通常フレームは余白付き `"captureRoi"` を保存します。フレームごとに原点が異なるため、`imageType` と `cropRect` は必須です。
+  - `status`: `"ok"` | `"retry_ok"`（`"error"` は設けない。リトライ超過等の失敗は `event: "pause"` で記録する）
+- **`"event"`**: セッションの開始・一時停止・再開の記録。最下部到達や上限到達、異常停止もすべて再開可能な一時停止（`"pause"`）として記録します。
+  - `event`: `"start"` | `"pause"` | `"resume"`
+
+#### `event` ごとの `reason` 値
+
+| `event` | 取りうる `reason` | 意味 |
+| --- | --- | --- |
+| `"start"` | `null` | セッション初回開始 |
+| `"pause"` | `"manual_stop"` | 手動停止ボタンによる一時停止 |
+| `"pause"` | `"bottom_reached"` | 最下部検出（低差分が 2 回連続）による一時停止 |
+| `"pause"` | `"max_frames"` | 最大フレーム数到達による一時停止 |
+| `"pause"` | `"max_duration"` | 最大撮影時間到達による一時停止 |
+| `"pause"` | `"low_storage"` | 空き容量 1GB 未満による自動一時停止 |
+| `"pause"` | `"thermal_severe"` | 発熱（`THERMAL_STATUS_SEVERE` 以上）による自動一時停止 |
+| `"pause"` | `"screenshot_retry_exhausted"` | `takeScreenshot()` リトライ上限超過による一時停止 |
+| `"pause"` | `"other"` | その他の停止理由（詳細は `detail` に記載） |
+| `"resume"` | `"user_resume"` | 一時停止（`pause` 行あり）からの通常再開 |
+| `"resume"` | `"crash_recovery"` | クラッシュ・電源断後に `pause` 行なしで再開 |
 
 ```jsonl
 {"type": "event", "event": "start", "occurredAt": "2026-12-21T20:30:01+09:00", "lastFrameIndex": null, "reason": null, "detail": null}
@@ -88,25 +104,33 @@ Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッシ�
 {"type": "frame", "index": 3, "file": "frames/00003.webp", "byteSize": 141200, "crc32": "0f1e2d3c", "capturedAt": "2026-12-21T20:30:08+09:00", "status": "retry_ok", "imageType": "captureRoi", "cropRect": {"left": 0, "top": 120, "right": 1080, "bottom": 2220}}
 {"type": "event", "event": "pause", "occurredAt": "2026-12-21T20:45:12+09:00", "lastFrameIndex": 3, "reason": "manual_stop", "detail": null}
 {"type": "event", "event": "resume", "occurredAt": "2026-12-21T20:46:00+09:00", "lastFrameIndex": 3, "reason": "user_resume", "detail": null}
+{"type": "frame", "index": 4, "file": "frames/00004.webp", "byteSize": 183100, "crc32": "9a8b7c6d", "capturedAt": "2026-12-21T20:46:01+09:00", "status": "ok", "imageType": "full", "cropRect": {"left": 0, "top": 0, "right": 1080, "bottom": 2400}}
+{"type": "event", "event": "resume", "occurredAt": "2026-12-21T21:00:10+09:00", "lastFrameIndex": 4, "reason": "crash_recovery", "detail": "truncated trailing partial line"}
 ```
 
-### 書き込み順とクラッシュ耐性
+### 書き込み順と電源断・クラッシュ耐性
 
-Android 側は必ず **「画像ファイルの書き込み完了 → `capture.jsonl` に 1 行追記」** の順を守ります。これにより、クラッシュ時の状態を次の 3 パターンで一意に判定できます。
+Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sync()` → 本名ファイルへ atomic rename → `capture.jsonl` へ 1 行追記＋`sync()`」** の順を守ります。これにより、アプリクラッシュや電源断がどこで起きても、再開時の状態を次のルールで一意に判定できます。
 
-1. `capture.jsonl` に行があり画像も正常 → 有効フレーム。
-2. `capture.jsonl` に行がない画像が存在 → 追記前のクラッシュによる孤立ファイル。Android 側は再開時に上書きする。
-3. `capture.jsonl` に行があるのに画像が欠損または `crc32` 不一致 → 欠損フレームとして扱い、PC 側は `i↔i+2` 復旧へ回す。
+1. `frames/` 内に残留する `*.tmp` ファイル → 再開時に削除する。
+2. `capture.jsonl` に行があり画像も正常 → 有効フレーム。
+3. `capture.jsonl` に行がない本名画像が存在 → rename 後・JSONL 追記前に止まった孤立ファイル。Android 側は再開時に上書きする。
+4. `capture.jsonl` に行があるのに画像が欠損または `crc32` 不一致 → 欠損フレームとして扱い、PC 側は `i↔i+2` 復旧へ回す。
+5. `capture.jsonl` の最終行が JSON として不完全 → Android 側は再開時にその行を切り詰めて有効な最終 `index` から再開（`resume` イベントの `reason: "crash_recovery"` を記録）し、PC 側も警告ログを出してその行を破棄する。
 
-また、`capture.jsonl` の最終行が JSON として不完全な場合（追記途中のクラッシュ）、Android 側は再開時にその行を切り詰めて有効な最終 `index` から再開し、PC 側も警告ログを出してその行を破棄します。
+### 再開直後のアンカー撮影
+
+一時停止・クラッシュから再開する際は、最下部判定の連続低差分カウンタをリセットし、**スクロール前に 1 枚目を `imageType: "full"` で撮影**します。この 1 枚目は直前と同一画面になりうるため、Android 側の最下部判定の連続カウントには含めません。
 
 ## adjustments.json
 
 手動微調整は、元画像・`session.json`・`capture.jsonl` を書き換えず、別ファイル `adjustments.json` に保存します。再実行時は、自動推定より `adjustments.json` の値を優先します。
 
+- `fromIndex` / `toIndex` は隣接ペア（`toIndex = fromIndex + 1`）だけでなく、欠損フレームを飛ばしてつなぐペア（`toIndex > fromIndex`、例: `fromIndex + 2`。間のフレームはスキップ扱い）も許容します。
+
 ```json
 {
-  "formatVersion": "0.1",
+  "formatVersion": "0.2",
   "updatedAt": "2026-12-21T21:10:00+09:00",
   "overrides": [
     {
@@ -115,6 +139,13 @@ Android 側は必ず **「画像ファイルの書き込み完了 → `capture.j
       "dy": 742,
       "reason": "動くスタンプにより自動推定が LOW となったため手動調整",
       "updatedAt": "2026-12-21T21:10:00+09:00"
+    },
+    {
+      "fromIndex": 20,
+      "toIndex": 22,
+      "dy": 1460,
+      "reason": "フレーム 21 の CRC 不一致による欠損のため 20→22 で接続",
+      "updatedAt": "2026-12-21T21:12:00+09:00"
     }
   ]
 }
