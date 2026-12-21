@@ -33,7 +33,7 @@
 - **スクロール方向**: **過去 → 最新（下向き）**。手動で撮影開始したい過去位置まで遡ってから開始し、下へスクロールしながら撮影して**最下部で自動停止**する。結合順はフレーム連番順（古い → 新しい、上から下）。
 - **`dy` の数式定義と符号規約**: 元画面座標（px）において **「フレーム `i+1` の `y` 行目の内容 ＝ フレーム `i` の `y + dy` 行目の内容」** と定義する。下向きに読み進めた量が `dy > 0`、`plannedDy` も **`baseRoi` 高さ基準の正の値**（38%）で固定する。`captureRoi` の余白は重なり推定の探索には使わず、除外範囲調整用とする。
 - **`cropRect`・ROI の定義**: 元画面左上 `(0, 0)` 基準の半開区間 **`[left, right) × [top, bottom)`**（`right`・`bottom` は含まない。Android `Rect` および Python スライス `img[top:bottom, left:right]` と一致）。
-- **保存構造**: セッション全体メタデータを `session.json`（作成後は不変）、フレーム記録とセッションイベントを `capture.jsonl`（追記専用・1 行 1 JSON）に分離する。詳細は [session-format.md](session-format.md) を参照。
+- **保存構造**: セッション全体メタデータを `session.json`（作成後は不変）、フレーム記録とセッションイベントを `capture.jsonl`（追記専用・1 行 1 JSON）に分離する。撮影設定を変更する場合は `session.json` を書き換えず新しいセッションとして開始する。詳細は [session-format.md](session-format.md) を参照。
   - `session.json` に記録する主な項目: `formatVersion`, `sessionId`, `createdAt`, `direction`, 端末解像度・DPI, `baseRoi`, `captureRoi`, ドラッグ開始・終了座標, ドラッグ時間, 終端ホールド時間, 静止待機時間, `plannedDy`, 画像形式
   - `capture.jsonl` の `frame` 行: 画像書き込み完了済みフレームのみ記録。`index`, `file`, `byteSize`, `crc32`, `capturedAt`, `status`（`ok` | `retry_ok` のみ。`error` は設けない）, `imageType`（`full` | `captureRoi`）, `cropRect`
   - `capture.jsonl` の `event` 行: `"start" | "pause" | "resume"` の 3 種。異常停止も含めすべて `event: "pause"`＋`reason` で記録する（クラッシュ後の再開は `pause` を挟まず `event: "resume"`, `reason: "crash_recovery"`）。
@@ -64,6 +64,7 @@
 - 一時停止中は画面をスクロールしないよう UI で案内する。
 - 再開時は最下部判定の連続低差分カウンタをリセットし、**スクロール前にアンカーとして 1 枚目を `full` で撮影**する。この 1 枚目は最下部判定の連続カウントに含めない（直前と同一画面で早期停止するのを防ぐため）。
 - PC 側では再開前最終フレームと再開 1 枚目を照合し、画面が動いていなければ `dy ≈ 0` で重複破棄して継続、わずかなずれは重なりで自動復帰、大きな移動や上方向への戻り（`dy < 0`）は `FAILED` として手動確認へ回す。
+- なお、Android 側の最下部判定でフレーム同士を比較する際、`full`（最初の 3 枚および再開直後の 1 枚目）と `captureRoi` は画像原点が異なるため、各フレームの `cropRect` に基づき元画面座標上の同一範囲（ROI 中央 70%）を切り出して比較する。
 
 ## 最大フレーム数（最終指摘3）
 

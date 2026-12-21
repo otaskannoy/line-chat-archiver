@@ -137,3 +137,27 @@
 - 変更した 6 ファイル（`.gitignore`, `README.md`, `docs/architecture.md`, `docs/session-format.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
 - 全 Markdown の相対リンク・アンカー 66 件すべてエラー 0 件、`docs/session-format.md` 内 JSON ブロック 2 件（ともに `formatVersion: "0.2"`）・JSONL ブロック 1 件（7 行、全行の `type` / `status` / `event` 妥当性含む）のパース成功を確認。
 - 一時リポジトリに実ファイルを配置して `git status --short --ignored -uall` を実行し、`samples/frames/00000.webp`・`samples/s1/frames/00000.webp`・`samples/s1/session.json` は追跡対象（`??`）、`capture_part1.zip`・`sessions/s1/session.json`・`x/frames/00001.webp` は除外対象（`!!`）になることを確認。Windows 側 `git.exe status --short` でも対象 6 ファイルのみ変更（`M`）を確認。
+
+## user-20261221-p3n7d4
+
+- 日時：2026-12-21 20:42 +09:00
+- 担当：ユーザー（軽微補足反映・記録：Antigravity / Gemini）
+- テーマ：Opus 3 回目レビューの軽微な補足 3 点の反映
+- 作業識別子：review-opus-3, phase0
+- 確認した統合先のコミット：`f47bf4f`（`main`、push 済み）
+- 前提・参照：[user-20261221-k9t2w6](#user-20261221-k9t2w6)、[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：設計 v0.2 の軽微な補足 3 点を反映完了（未コミット）。次は Phase 0 実機検証へ進む。
+
+### [DECISION] 軽微な補足 3 点の反映
+
+- 承認内容と根拠：ユーザーの指示により、Opus 3 回目レビューの任意補足 3 点を反映。
+  1. `docs/session-format.md` の JSONL サンプル直前に `index: 1`〜`2` 省略の注記を追加。
+  2. 撮影設定（`settleWaitMs` や ROI など）を変更する場合は既存セッションを書き換えず新しいセッションとして開始する旨を両文書に追記。
+  3. Android 側の最下部判定で `full` と `captureRoi` を比較する際は、`cropRect` に基づき元画面座標上の同一範囲（ROI 中央 70%）を切り出して比較する実装注意点を `docs/architecture.md` に追記。
+- 適用範囲と反映先：`docs/architecture.md`、`docs/session-format.md`、`docs/devlog/devlog-0001.md`、`docs/devlog/handover.md`
+
+### [FACT] 反映後の確認結果
+
+- 変更した 4 ファイル（`docs/architecture.md`, `docs/session-format.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
+- 全 Markdown の相対リンク・アンカー 69 件すべてエラー 0 件、`docs/session-format.md` 内 JSON ブロック 2 件（`formatVersion: "0.2"`）・JSONL ブロック 1 件（7 行）のパース成功を確認。
+- Windows 側 `git.exe status --short` で対象 4 ファイルのみ変更（`M`）を確認。

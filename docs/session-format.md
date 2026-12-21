@@ -28,7 +28,7 @@ Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッシ�
 
 ## session.json
 
-セッション作成時に一度だけ書き出し、以降は書き換えません。
+セッション作成時に一度だけ書き出し、以降は書き換えません。撮影設定（`settleWaitMs` や ROI など）を変更する場合は、既存セッションを上書きせず新しいセッションとして開始します。
 
 ```json
 {
@@ -97,6 +97,8 @@ Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッシ�
 | `"pause"` | `"other"` | その他の停止理由（詳細は `detail` に記載） |
 | `"resume"` | `"user_resume"` | 一時停止（`pause` 行あり）からの通常再開 |
 | `"resume"` | `"crash_recovery"` | クラッシュ・電源断後に `pause` 行なしで再開 |
+
+※ 以下の例では `index: 1`〜`2`（フル画面フレーム）を省略しています。
 
 ```jsonl
 {"type": "event", "event": "start", "occurredAt": "2026-12-21T20:30:01+09:00", "lastFrameIndex": null, "reason": null, "detail": null}
