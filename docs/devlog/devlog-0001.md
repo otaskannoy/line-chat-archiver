@@ -387,3 +387,32 @@
 ### [FACT] Issue 返信
 
 - 本セッションのサイズ実測と Issue #3 との重複整理を、GitHub Issue #4 にコメントとして投稿した。
+
+## user-20261221-xqqoia
+
+- 日時：2026-12-21 22:04 +09:00
+- 担当：ユーザー（Issue #3・#4 の反映・記録：Claude Code / Claude Opus 5.5）
+- テーマ：Issue #3・#4 の指摘を `plan.md`・`session-format.md`・`architecture.md` へ一括反映
+- 作業識別子：review-plan-1, step2-stitcher
+- 確認した統合先のコミット：`af3d791`（`main`）
+- 前提・参照：[user-20261221-jgl0cw](#user-20261221-jgl0cw)、[user-20261221-yshlaa](#user-20261221-yshlaa)、GitHub Issue #3・#4
+- 引継ぎ：#3・#4 の全項目を反映。push 後に両 Issue をクローズする。次は `S2-1`（`stitcher/` 骨格確定）または `P0-0`。
+
+### [DECISION] Issue #3・#4 の反映内容
+
+- 承認内容と根拠：Issue #4 上で Muse と方針が合意し、ユーザーが反映を指示（「進めて」）。
+  1. PDF：Pillow の PDF 出力は使わず、外部依存なしの最小 PDF ライターでページごとに書き出す。既定は可逆（PNG 予測付き `FlateDecode`）、共有用に `--pdf-compression jpeg`（`quality=95`, `subsampling=0`）。
+  2. 未解決 `FAILED`：`-o` の PDF は書かず `<stem>.draft.pdf`（強制改ページ＋`UNJOINED <from>-><to>` 区切り帯）・`<stem>.report.json`・`<stem>_seams/` を出力し終了コード `1`。`LOW` のみは終了コード `0`。
+  3. 分割 ZIP：パート `N` は index `[500×(N−1), 500×N)`。単一 ZIP を含む全パートに `export/partNNN.json`（`sessionId`, `exportId`, `partNumber`, `partCount`, `frameIndexRange`）を格納し、世代混入・不足・余剰は終了コード `2`。エクスポートは一時停止中のみ。500 フレーム以下は単一 ZIP。
+  4. ZIP 安全対策：再圧縮 ZIP の拒否、ディレクトリエントリは `frames/`・`export/` のみ無視、同名重複・`STORE` 以外は拒否、サイズ上限（1 エントリ `64 MiB`、1 アーカイブ合計 `2 GiB`、`StitchConfig` で変更可）。
+  5. `adjustments.json`：`--adjustments` 指定時はそれのみ使用。使用元を標準エラー出力と `report.json` の `adjustmentsSource` に記録。
+  6. `stitcher/`：src レイアウト（`stitcher/pyproject.toml`、`stitcher/src/stitcher/`、`stitcher/tests/`）と `__main__.py`。リポジトリ直下の `.venv` に editable install。`S2-1` の smoke テストでリポジトリ直下からの `python -m stitcher --help` を確認。
+  7. `S2-3b`：有効 index 集合と `baseRoi` 高さを引数で受け取るシグネチャを `S2-1` で固定し、`S2-3c` を待たずに着手可。
+  8. Qwen4 依頼パケット：正本を丸ごと渡さず、`[Main]` が必要な節の抜粋とシグネチャ・完了確認コマンドをまとめて渡す。15K トークンはパケット全体で数える。
+  9. `plan.md` の節番号参照を修正（確定表は第 7 節、クラス構成は第 3 節）、モジュール数の表記を「10 モジュール＋`__main__.py`」に修正。
+- 適用範囲と反映先：[docs/plan.md](../plan.md)、[docs/session-format.md](../session-format.md)、[docs/architecture.md](../architecture.md)
+
+### [FACT] 反映後の確認結果
+
+- 更新した 3 文書と本ログ・`handover.md` の UTF-8 / CRLF 統一を確認（混在なし）。
+- `docs/session-format.md` の JSON ブロック 4 件（`session.json`、エクスポートマニフェスト、`adjustments.json`、`report.json`）と JSONL ブロック（7 行）のパース成功、3 文書の相対リンク切れなしを確認。

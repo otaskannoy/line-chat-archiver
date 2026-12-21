@@ -9,6 +9,8 @@ Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッシ�
 ├─ session.json       # セッション全体メタデータ（作成後は不変）
 ├─ capture.jsonl      # フレーム記録・イベントログ（追記専用・PC 側からは不変）
 ├─ adjustments.json   # 手動微調整がある場合のみ。元データとは分離
+├─ export/            # ZIP を展開して復元した場合のみ（エクスポートマニフェスト）
+│  └─ part001.json
 └─ frames/
    ├─ 00000.webp
    ├─ 00001.webp
@@ -138,14 +140,46 @@ Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sy
 #### ZIP アーカイブ形式（無圧縮・500 フレーム分割対応）
 - 圧縮方式は無圧縮（`STORE`）とします（画像は既に WebP / PNG で圧縮済みのため）。
 - アーカイブ内のパスはすべてセッションルート直下の相対パス（`session.json`, `capture.jsonl`, `frames/00000.webp` 等）で格納します。
-- **単一 ZIP**: `<session_id>.zip` に `session.json`、`capture.jsonl`、全 `frames/*` を格納します。
-- **分割 ZIP（500 フレーム単位）**: `<session_id>.part001.zip`, `<session_id>.part002.zip`, ...（3 桁ゼロ埋め・1 始まり）に分割します。
-  - **`part001.zip`**: `session.json` ＋ `capture.jsonl`（エクスポート時点の全文）＋ 先頭チャンクの `frames/*`
-  - **`part002.zip` 以降**: 該当チャンクの `frames/*` のみ（メタデータは重複格納しない）
+- Android 側の ZIP エクスポートは**一時停止中のみ**許可します（撮影中に書き出すと `capture.jsonl` と画像の内容がずれるため）。
+- フレーム数が 500 以下なら単一 ZIP、500 を超える場合は分割 ZIP とします。
+- **単一 ZIP**: `<session_id>.zip` に `session.json`、`capture.jsonl`、全 `frames/*`、`export/part001.json`（`partCount: 1`）を格納します。
+- **分割 ZIP（500 フレーム単位）**: `<session_id>.part001.zip`, `<session_id>.part002.zip`, ...（3 桁ゼロ埋め・1 始まり）に分割します。パート `N` には index が `[500×(N−1), 500×N)` のフレームを格納します。
+  - **`part001.zip`**: `session.json` ＋ `capture.jsonl`（エクスポート時点の全文）＋ 先頭チャンクの `frames/*` ＋ `export/part001.json`
+  - **`part002.zip` 以降**: 該当チャンクの `frames/*` ＋ `export/partNNN.json`（`session.json` / `capture.jsonl` は重複格納しない）
   - この構成により、全パートを同一フォルダへ展開するだけで衝突なく元のセッションフォルダが復元できます。また `stitcher/` はセッションフォルダ・単一 ZIP・分割 ZIP（`part001.zip` 指定で同フォルダの連番 `partNNN.zip` を自動検出、または複数パス指定）の直接読み込みに対応します。
 
+#### エクスポートマニフェスト（`export/partNNN.json`）
+
+単一 ZIP・分割 ZIP のすべてのパートに、そのパート自身のマニフェストを 1 つ格納します。古いエクスポートのパートの混入、パートの不足・余剰を検出するために使います。
+
+```json
+{
+  "formatVersion": "0.2",
+  "sessionId": "20261221-sample-001",
+  "exportId": "20261221T204600-3f9a1c",
+  "exportedAt": "2026-12-21T20:46:00+09:00",
+  "partNumber": 2,
+  "partCount": 3,
+  "frameIndexRange": { "start": 500, "end": 1000 }
+}
+```
+
+- `exportId`: エクスポートごとに一意の文字列（同じセッションを再エクスポートすると変わる）。
+- `frameIndexRange`: このパートが格納するフレーム index の半開区間 `[start, end)`。最終パートの `end` は「`capture.jsonl` の最大 `index` ＋ 1」。
+- PC 側（`stitcher/`）は ZIP 入力時、および展開済みフォルダに `export/` がある場合に、次をすべて検証し、違反は入力エラー（終了コード `2`）とします。
+  1. 全パートの `sessionId` が一致し、`session.json` の `sessionId` とも一致する。
+  2. 全パートの `exportId` と `partCount` が一致する。
+  3. `partNumber` が `1`〜`partCount` をちょうど 1 回ずつ網羅する（不足・重複・余剰なし）。パート番号はファイル名ではなくマニフェストで判定する。
+  4. 各パートの `frames/*` の index がそのパートの `frameIndexRange` に収まり、全パートの範囲が `[0, 最大 index + 1)` を隙間なく覆う。
+- パートがそろっていて、その中で特定フレームの画像だけが欠けている場合は、従来どおり欠損フレームとして扱います（`i↔i+2` 復旧）。パートごと欠けている場合は欠損フレーム扱いにせず、入力エラーとします。
+
 #### ZIP 読み込み・展開時の安全対策（ホワイトリスト方式）
-- ZIP 内のエントリは `^(session\.json|capture\.jsonl|adjustments\.json|frames/\d{5,}\.(webp|png))$` に一致する通常ファイルのみを受け付けます。
+- 読み込み対象は本アプリが生成した ZIP のみです。エクスプローラー等で再圧縮した ZIP（先頭に `<session_id>/` フォルダが付く等）はエラーとし、「展開してセッションフォルダとして指定してください」と案内します。
+- ZIP 内のエントリは `^(session\.json|capture\.jsonl|adjustments\.json|export/part\d{3}\.json|frames/\d{5,}\.(webp|png))$` に一致する通常ファイルのみを受け付けます。
+- ディレクトリエントリ（名前が `/` で終わるもの）は `frames/` と `export/` のみ無視し、それ以外はエラーとします。
+- 同名エントリの重複はエラーとします。
+- 圧縮方式が `STORE` 以外のエントリはエラーとします（無圧縮に限定することで、展開時の極端な膨張［ZIP bomb］を防ぐ）。
+- サイズ上限: 1 エントリあたり `64 MiB`、1 アーカイブの展開後合計 `2 GiB`（いずれも `StitchConfig` で変更可）。ヘッダ上のサイズで事前に検査し、読み込み時も実バイト数がヘッダ値を超えたら中止します。
 - シンボリックリンク属性のエントリ、`..` や絶対パス表現や `\` を含むエントリ、および展開先ディレクトリ配下から外れるパスは展開前にすべてエラーで拒否します（Zip Slip 対策）。
 
 ### 再開直後のアンカー撮影
@@ -155,6 +189,9 @@ Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sy
 ## adjustments.json
 
 手動微調整は、元画像・`session.json`・`capture.jsonl` を書き換えず、別ファイル `adjustments.json` に保存します。再実行時は、自動推定より `adjustments.json` の値を優先します。
+
+- 読み込み元の優先順位: CLI の `--adjustments <path>` を指定した場合はそのファイルのみを使い、セッションフォルダ／ZIP 内の `adjustments.json` は使いません。指定がなければセッションフォルダ／ZIP 内の `adjustments.json` を使います（なければ手動微調整なし）。
+- どのファイルを使ったか（または使わなかったか）を標準エラー出力に表示し、`report.json` の `adjustmentsSource` に記録します。
 
 - `fromIndex` / `toIndex` は隣接ペア（`toIndex = fromIndex + 1`）だけでなく、欠損フレームを飛ばしてつなぐペア（`toIndex > fromIndex`、例: `fromIndex + 2`。間のフレームはスキップ扱い）も許容します。
 
@@ -197,11 +234,16 @@ Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sy
 
 `stitcher/` は元セッションデータを書き換えず、指定された出力先（`--report <path>`）に結合診断レポートを出力できます。`LOW` / `FAILED` 区間の候補 `dy` を記録し、継ぎ目比較プレビュー画像（`--seam-previews <dir>`）と組み合わせて `adjustments.json` の作成を補助します。
 
+- 未解決の `FAILED` 区間が残った場合（終了コード `1`）は、`--report` / `--seam-previews` の指定がなくても、`-o` で指定した PDF と同じフォルダに `<stem>.report.json` と `<stem>_seams/` を出力します（`<stem>` は `-o` のファイル名から拡張子を除いたもの）。
+- `adjustmentsSource` は使用した `adjustments.json` のパス（使用しなかった場合は `null`）、`exitCode` は CLI の終了コード（`0` / `1`）です。
+
 ```json
 {
   "formatVersion": "0.2",
   "sessionId": "20261221-sample-001",
   "generatedAt": "2026-12-21T21:05:00+09:00",
+  "adjustmentsSource": null,
+  "exitCode": 0,
   "summary": {
     "totalFrames": 35,
     "usedFrames": 33,

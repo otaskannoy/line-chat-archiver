@@ -12,8 +12,8 @@
 - **今すぐ着手可能**
   - **Phase 0**: 実機検証（`P0-0`〜`P0-9`）
   - **Step 2 先行**: `samples/` 合成ダミーデータ生成と `stitcher/`（PC 側結合・PDF 出力）の実装（`session-format.md` v0.2 で境界契約が確定済みのため並行着手可）
-- **Phase 0 の実測結果を見て確定表（第 6 節）を埋めて着手**
-  - **Step 1**: `android/` 最小撮影ロガーの本実装（クラス構成は第 6 節で事前固定済み）
+- **Phase 0 の実測結果を見て確定表（第 7 節）を埋めて着手**
+  - **Step 1**: `android/` 最小撮影ロガーの本実装（クラス構成は第 3 節で事前固定済み）
   - **Step 3**: 長時間運用・中断/再開・手動微調整（Step 1 と Step 2 の統合検証）
 
 ### LLM・人間の役割分担
@@ -28,6 +28,7 @@
 
 1. **事前固定**: 先に `[Main]` が `S2-1` でディレクトリ・データクラス・例外型・関数シグネチャ・`pytest` 実行環境を確定してから切り出す。
 2. **粒度制限**: 1 依頼＝1 サブタスク（編集対象 1〜2 ファイル、コンテキスト 15K トークン未満目安）とし、依頼ごとに新しい会話（`/new`）で実行する。
+   - **依頼パケット**: 正本（`AGENTS.md`・`architecture.md`・`session-format.md`・`plan.md`・`handover.md`）を丸ごと渡さず、`[Main]` が依頼ごとに次をまとめたパケットを作って渡す：タスクの目的、編集対象ファイルと現状の内容、`S2-1` で固定した関数シグネチャ・データクラス、正本のうちタスクに必要な節だけの抜粋、厳守事項（推測禁止・テスト期待値の変更禁止・Git 操作禁止）、完了確認コマンド。15K トークンはこのパケット全体（依頼文＋抜粋＋対象ファイル）で数える。
 3. **曖昧時の停止**: 依頼文や正本（`architecture.md` / `session-format.md`）にない仕様・定数が必要になった場合は、推測で作らず未決事項を報告して止まる。
 4. **原本照合**: 完了報告をうのみにせず、`[Main]` が実差分と `pytest` の実行結果を毎回照合してから取り込む。
 
@@ -38,7 +39,7 @@
 | 領域 | 実行環境 | 方針 |
 | --- | --- | --- |
 | Android（`android/`） | **Windows 側**（Android Studio / Windows JDK / `adb.exe`） | ビルド・APK インストール・実機操作・`logcat` 回収は Windows 側で行う。ソース編集のみ WSL2 と作業ツリーを共有する |
-| Python（`stitcher/`） | **WSL2 側**（リポジトリ直下または `stitcher/` 用の `.venv`、Python 3.11+） | `pip install -e "./stitcher[dev]"`（または `.venv/bin/python -m pytest`）で WSL2 側にてテスト・CLI を実行する |
+| Python（`stitcher/`） | **WSL2 側**（リポジトリ直下の `.venv`、Python 3.11+） | リポジトリ直下で `.venv/bin/python -m pip install -e "./stitcher[dev]"` を実行し、`.venv/bin/python -m pytest` と `.venv/bin/python -m stitcher` で WSL2 側にてテスト・CLI を実行する |
 | Git / GitHub | **Windows 側**（`git.exe`）＋ `gh` CLI | 書き込み系 Git 操作はすべて Windows 側 `git.exe` を使用する。WSL2 から Windows `.exe` を呼ぶ際は `< /dev/null` を付ける |
 
 ### ブランチ・PR 運用ルール
@@ -48,7 +49,7 @@
 
 ### `samples/` の管理方針（Git 肥大化防止）
 
-- 自動テスト（`pytest`）で使う多様な合成ケース（数十〜数百フレーム、動くスタンプ、写真、単色背景、欠損、分割 ZIP 等）は、`stitcher/synthetic.py` でテスト実行時に固定 seed にて `tmp_path` 上へ動的生成する。
+- 自動テスト（`pytest`）で使う多様な合成ケース（数十〜数百フレーム、動くスタンプ、写真、単色背景、欠損、分割 ZIP 等）は、`stitcher/src/stitcher/synthetic.py` でテスト実行時に固定 seed にて `tmp_path` 上へ動的生成する。
 - Git リポジトリの `samples/` には、人間・LLM が実物をすぐ確認できる**極小の合成セッション 1 セット（`samples/minimal_v02/`：小さな合成画像 4 枚程度＋`session.json`＋`capture.jsonl`＋`adjustments.json`、合計数十 KB 以内）**のみをコミットし、大きなバイナリ画像はコミットしない。
 
 ## 3. 技術スタック・モジュール設計（事前固定）
@@ -59,17 +60,28 @@
   - 実行依存: `numpy`（縮小・縦エッジ・パッチ分散・Trimmed Mean SAD 計算）、`Pillow`（WebP / PNG 読み書き、および可変長複数ページ PDF 出力）
   - 開発・テスト依存: `pytest`
   - 上記以外の外部パッケージ（`opencv-python` 等）は原則追加しない。追加が必要な場合は事前に `[Human]` の承認を取る。
-- **モジュール構成（9 モジュール・1 タスク 1〜2 ファイル対応）**:
-  - `stitcher/config.py`: アルゴリズム定数・設定データクラス `StitchConfig`（マジックナンバーの散在を禁止し全初期値をここに集約）
-  - `stitcher/models.py`: データクラス（`Rect`, `SessionMeta`, `FrameRecord`, `EventRecord`, `AdjustmentOverride`, `CandidateDy`, `TransitionResult`, `PageSpan`, `StitchReport`）と例外階層（`StitcherError`, `ValidationError`, `SecurityViolationError`）
-  - `stitcher/crc_and_path.py`: IEEE CRC-32 計算・検証、`file` パス正規表現・拡張子・シンボリックリンク検証
-  - `stitcher/adjustments.py`: `adjustments.json` 読込と厳格バリデータ
-  - `stitcher/session_loader.py`: セッションフォルダ／単一 ZIP／分割 ZIP（`part001.zip` 連番検出・複数指定）のホワイトリスト読込、`session.json` / `capture.jsonl` パーサ
-  - `stitcher/synthetic.py`: 固定 seed の合成ダミーセッション生成器（フォルダ／単一 ZIP／分割 ZIP 出力対応）
-  - `stitcher/overlap.py`: 重なり推定エンジン、`dy ≈ 0` 重複破棄（直前の有効基準フレーム維持）、`i↔i+2` 復旧
-  - `stitcher/assembler.py`: 全フレームからの `baseRoi` 統一切り出し範囲計算、`adjustments.json` 優先統合、診断 `report.json` 生成、`LOW`/`FAILED` 区間の継ぎ目比較プレビュー画像（PNG）出力
-  - `stitcher/pdf_writer.py`: スマート改ページ位置決定、横幅 `baseRoi` 固定・縦可変長ページの順次レンダリング PDF 書き出し（OOM 防止）、分割 PNG/WebP 出力
-  - `stitcher/cli.py`: CLI エントリポイント（終了コード変換はここで行う）
+- **ディレクトリ配置（src レイアウト）**:
+  ```text
+  stitcher/
+  ├─ pyproject.toml      # パッケージ名 stitcher、dev 依存に pytest
+  ├─ README.md
+  ├─ src/stitcher/       # 本体パッケージ（下記モジュール）
+  └─ tests/              # pytest
+  ```
+  - `stitcher/src/stitcher/__main__.py` は `from stitcher.cli import main; raise SystemExit(main())` のみとし、`python -m stitcher` で CLI を起動する。
+  - リポジトリ直下にも同名の `stitcher/` フォルダがあるため、`S2-1` の smoke テストでリポジトリ直下からの `.venv/bin/python -m stitcher --help` が成功することを確認する。
+- **モジュール構成（10 モジュール＋`__main__.py`・1 タスク 1〜2 ファイル対応）**:
+  - `stitcher/src/stitcher/config.py`: アルゴリズム定数・設定データクラス `StitchConfig`（マジックナンバーの散在を禁止し全初期値をここに集約）
+  - `stitcher/src/stitcher/models.py`: データクラス（`Rect`, `SessionMeta`, `FrameRecord`, `EventRecord`, `AdjustmentOverride`, `CandidateDy`, `TransitionResult`, `PageSpan`, `StitchReport`）と例外階層（`StitcherError`, `ValidationError`, `SecurityViolationError`）
+  - `stitcher/src/stitcher/crc_and_path.py`: IEEE CRC-32 計算・検証、`file` パス正規表現・拡張子・シンボリックリンク検証
+  - `stitcher/src/stitcher/adjustments.py`: `adjustments.json` 読込と厳格バリデータ
+  - `stitcher/src/stitcher/session_loader.py`: セッションフォルダ／単一 ZIP／分割 ZIP（`part001.zip` 連番検出・複数指定）のホワイトリスト読込、`session.json` / `capture.jsonl` パーサ
+  - `stitcher/src/stitcher/synthetic.py`: 固定 seed の合成ダミーセッション生成器（フォルダ／単一 ZIP／分割 ZIP 出力対応）
+  - `stitcher/src/stitcher/overlap.py`: 重なり推定エンジン、`dy ≈ 0` 重複破棄（直前の有効基準フレーム維持）、`i↔i+2` 復旧
+  - `stitcher/src/stitcher/assembler.py`: 全フレームからの `baseRoi` 統一切り出し範囲計算、`adjustments.json` 優先統合、診断 `report.json` 生成、`LOW`/`FAILED` 区間の継ぎ目比較プレビュー画像（PNG）出力
+  - `stitcher/src/stitcher/pdf_writer.py`: スマート改ページ位置決定、横幅 `baseRoi` 固定・縦可変長ページの順次レンダリング PDF 書き出し（OOM 防止）、分割 PNG/WebP 出力
+  - `stitcher/src/stitcher/cli.py`: CLI エントリポイント（終了コード変換はここで行う）
+  - `stitcher/src/stitcher/__main__.py`: `python -m stitcher` 用の起動口（`cli.main()` を呼ぶだけ）
 - **CLI インターフェース（確定）**:
   ```text
   python -m stitcher <input_path> [extra_part_zips...] \
@@ -78,10 +90,13 @@
     [--report <report.json>] \
     [--seam-previews <preview_dir>] \
     [--pages-dir <pages_dir>] \
-    [--pages-format webp|png]
+    [--pages-format webp|png] \
+    [--pdf-compression lossless|jpeg]
   ```
   - `<input_path>`: セッションフォルダ、単一 `<session_id>.zip`、または分割先頭 `<session_id>.part001.zip`（同フォルダの連番 `part002.zip`... を自動検出。明示的に複数渡すことも可）
-  - 終了コード: `0`＝正常完了、`1`＝未解決の `FAILED` 区間が残存（`report.json` とプレビュー画像を出力して手動微調整を促す）、`2`＝入力・スキーマ・パス・バリデーションエラー
+  - `--adjustments`: 指定した場合はそのファイルのみを使い、セッションフォルダ／ZIP 内の `adjustments.json` は使わない（使用したファイルを標準エラー出力と `report.json` の `adjustmentsSource` に記録）。
+  - `--pdf-compression`: 既定 `lossless`（PNG 予測付き `FlateDecode`）。`jpeg` は共有用（`quality=95`, `subsampling=0`）。
+  - 終了コード: `0`＝正常完了（`LOW` のみ残る場合も `0`、警告を記録）、`1`＝未解決の `FAILED` 区間が残存（`-o` の PDF は書かず `<stem>.draft.pdf`・`<stem>.report.json`・`<stem>_seams/` を出力して手動微調整を促す）、`2`＝入力・スキーマ・パス・ZIP マニフェスト・バリデーションエラー（出力なし）。詳細は [architecture.md](architecture.md) の「スマート改ページPDF」節。
 
 ### `android/`（Android 11 / API 30 以上・Kotlin）
 
@@ -98,7 +113,7 @@
     - `ScrollDispatcher`: `dispatchGesture()` による下向きステップスクロール＋終端ホールド
     - `FramePersistence`: `session.json` 生成、`*.tmp` 書込→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32（`%08x`, `Locale.US`）、再開時リカバリ
     - `BottomDetector`: `cropRect` 基準の `baseRoi` 中央 70% 切り出し・再利用バッファでの 64×128 グレースケール MAD 判定（再開アンカー除外対応）
-    - `ZipExporter`: 無圧縮（`STORE`）ZIP 生成・500 フレーム分割（`part001.zip` にメタデータ一式＋先頭チャンク、`part002.zip` 以降はフレームのみ）＋SAF 保存／共有
+    - `ZipExporter`: 無圧縮（`STORE`）ZIP 生成・500 フレーム分割（`part001.zip` にメタデータ一式＋先頭チャンク、`part002.zip` 以降はフレームのみ、全パートに `export/partNNN.json` マニフェスト）＋SAF 保存／共有。一時停止中のみ実行可
   - `io.github.otaskannoy.linechatarchiver.probe`（Phase 0 専用隔離パッケージ）
     - `Phase0ProbeController`: `P0-1`〜`P0-9` の個別計測トリガーと構造化 `Logcat`（タグ `Phase0Probe`）出力。本体コードと混ぜず、Phase 0 完了後に隔離または削除できる構成にする。
 
@@ -141,36 +156,42 @@
 `S2-1` で `[Main]` が骨格・型・設定クラスを確定した後は、`[Assistant可]` タスクを 1 つずつ Qwen4 等へ切り出せます。各タスクの完了確認は WSL2 の `.venv` 上で `pytest` を実行して行います。
 
 - [ ] `S2-1` `[Main]`: Python プロジェクト骨格・設定クラス・共通型・テスト基盤の確定
-  - 対象: `stitcher/pyproject.toml`, `stitcher/__init__.py`, `stitcher/config.py`, `stitcher/models.py`, `stitcher/tests/test_smoke.py`
-  - 全データクラス・例外階層・`StitchConfig` 初期定数・各モジュールの関数シグネチャを確定する。
+  - 対象: `stitcher/pyproject.toml`, `stitcher/src/stitcher/__init__.py`, `stitcher/src/stitcher/__main__.py`, `stitcher/src/stitcher/config.py`, `stitcher/src/stitcher/models.py`, `stitcher/tests/test_smoke.py`
+  - 全データクラス・例外階層・`StitchConfig` 初期定数（ZIP サイズ上限を含む）・各モジュールの関数シグネチャを確定する。
+  - `adjustments.py` のシグネチャは、`capture.jsonl` の有効な frame index 集合と `baseRoi` 高さを引数で受け取る形に固定する（例: `load_adjustments(path: Path, valid_indices: frozenset[int], base_roi_height: int) -> list[AdjustmentOverride]`）。これによりローダ（`S2-3c`）を待たずに `S2-3b` を切り出せる。
+  - smoke テストでリポジトリ直下からの `.venv/bin/python -m stitcher --help` 成功も確認する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_smoke.py`
 - [ ] `S2-2` `[Assistant可]`（`S2-1` 後）: 合成ダミーセッション生成器と最小フィクスチャ作成
-  - 対象: `stitcher/synthetic.py`, `stitcher/tests/test_synthetic.py`, `samples/minimal_v02/`（数十 KB 以内の極小フィクスチャ 1 セット）
-  - 固定 seed で吹き出し・写真風領域・動くスタンプ模倣・単色背景・日付区切り（35〜90px）・`full`（ヘッダ/フッタ模倣付き）と `captureRoi` の混在・欠損フレーム・重複フレーム・単一/分割 ZIP を生成できるようにする。
+  - 対象: `stitcher/src/stitcher/synthetic.py`, `stitcher/tests/test_synthetic.py`, `samples/minimal_v02/`（数十 KB 以内の極小フィクスチャ 1 セット）
+  - 固定 seed で吹き出し・写真風領域・動くスタンプ模倣・単色背景・日付区切り（35〜90px）・`full`（ヘッダ/フッタ模倣付き）と `captureRoi` の混在・欠損フレーム・重複フレーム・単一/分割 ZIP（`export/partNNN.json` マニフェスト付き）を生成できるようにする。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_synthetic.py`
 - [ ] `S2-3a` `[Assistant可]`（`S2-1` 後）: CRC-32 検証と `file` パス検証の実装
-  - 対象: `stitcher/crc_and_path.py`, `stitcher/tests/test_crc_and_path.py`
+  - 対象: `stitcher/src/stitcher/crc_and_path.py`, `stitcher/tests/test_crc_and_path.py`
   - IEEE CRC-32（`"123456789"` → `"cbf43926"`）と、`file` 正規表現（`^frames/\d{5,}\.(webp|png)$`、`"%05d".format(index)` 一致、`imageFormat` 拡張子一致、シンボリックリンク拒否）を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_crc_and_path.py`
-- [ ] `S2-3b` `[Assistant可]`（`S2-1` 後）: `adjustments.json` ローダ＆厳格バリデータの実装
-  - 対象: `stitcher/adjustments.py`, `stitcher/tests/test_adjustments.py`
+- [ ] `S2-3b` `[Assistant可]`（`S2-1` 後。有効 index 集合を引数で受け取るシグネチャのため `S2-3c` を待たずに着手可）: `adjustments.json` ローダ＆厳格バリデータの実装
+  - 対象: `stitcher/src/stitcher/adjustments.py`, `stitcher/tests/test_adjustments.py`
   - [session-format.md](session-format.md) の 4 エラー条件（項目番号とペア付きエラー）および `dy >= baseRoi高さ` 警告を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_adjustments.py`
 - [ ] `S2-3c` `[Assistant可]`（`S2-3a` 後）: セッションフォルダ／単一 ZIP／分割 ZIP ローダの実装
-  - 対象: `stitcher/session_loader.py`, `stitcher/tests/test_session_loader.py`
+  - 対象: `stitcher/src/stitcher/session_loader.py`, `stitcher/tests/test_session_loader.py`
   - フォルダ・単一 ZIP・500 フレーム分割 ZIP（`part001.zip` からの連番自動検出および複数指定）をホワイトリスト検証付きで読み込み、不完全最終行の警告破棄・CRC 不一致/欠損フレーム判定を行う。
+  - [session-format.md](session-format.md) の ZIP 規則（エクスポートマニフェストによるパート不足・余剰・世代混入の検出、ディレクトリエントリ、同名重複、`STORE` 以外の拒否、エントリ／合計サイズ上限、再圧縮 ZIP の拒否）と、`--adjustments` の優先順位を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_session_loader.py`
 - [ ] `S2-4` `[Main]`（`S2-2`, `S2-3a〜c` 後）: 重なり推定エンジンの実装
-  - 対象: `stitcher/overlap.py`, `stitcher/tests/test_overlap.py`
+  - 対象: `stitcher/src/stitcher/overlap.py`, `stitcher/tests/test_overlap.py`
   - 1/2 粗探索→等倍 ±4px 再評価、1 次/2 次探索窓、輝度＋縦エッジ、横 5 列×縦パッチ低分散除外＋Trimmed Mean SAD、`HIGH`/`LOW`/`FAILED` 判定、`dy ≈ 0` 重複破棄（直前の有効基準フレーム維持）、`i↔i+2` 復旧を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_overlap.py`
 - [ ] `S2-5` `[Main]`（`S2-4` 後）: `baseRoi` 統合計算・診断 `report.json`・継ぎ目プレビュー画像出力
-  - 対象: `stitcher/assembler.py`, `stitcher/tests/test_assembler.py`
-  - 全フレーム（`full` / `captureRoi`）から `baseRoi` 範囲のみを出力対象として統合し（ヘッダ・フッタ除外）、`adjustments.json` 優先適用（`dy == 0` 起点維持、`toIndex > fromIndex` スキップ）、`report.json`（上位候補 `dy` 付き）、`LOW`/`FAILED` 区間の継ぎ目比較プレビュー PNG 出力を実装する。
+  - 対象: `stitcher/src/stitcher/assembler.py`, `stitcher/tests/test_assembler.py`
+  - 全フレーム（`full` / `captureRoi`）から `baseRoi` 範囲のみを出力対象として統合し（ヘッダ・フッタ除外）、`adjustments.json` 優先適用（`dy == 0` 起点維持、`toIndex > fromIndex` スキップ）、`report.json`（上位候補 `dy`、`adjustmentsSource`、`exitCode` 付き）、`LOW`/`FAILED` 区間の継ぎ目比較プレビュー PNG 出力を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_assembler.py`
 - [ ] `S2-6` `[Main]`（`S2-5` 後）: スマート改ページ・可変長ページ PDF 順次出力と CLI 実装
-  - 対象: `stitcher/pdf_writer.py`, `stitcher/cli.py`, `stitcher/tests/test_pdf_and_cli.py`
-  - 横幅 `baseRoi` 固定・縦可変長ページのスマート改ページ（目標 3000px、日付区切り孤立防止、1.3 倍延長・強制分割警告）、ページ単位の順次レンダリング・書き出し（OOM 防止）、分割 PNG/WebP 副出力、CLI 引数・終了コード（`0`/`1`/`2`）を実装する。
+  - 対象: `stitcher/src/stitcher/pdf_writer.py`, `stitcher/src/stitcher/cli.py`, `stitcher/tests/test_pdf_and_cli.py`
+  - 横幅 `baseRoi` 固定・縦可変長ページのスマート改ページ（目標 3000px、日付区切り孤立防止、1.3 倍延長・強制分割警告）、分割 PNG/WebP 副出力、CLI 引数・終了コード（`0`/`1`/`2`）を実装する。
+  - PDF は Pillow の PDF 出力を使わず、外部依存なしの最小 PDF ライターでページごとに書き出して解放し、最後に xref を書く（OOM 防止）。画像は既定で PNG 予測付き `FlateDecode`（可逆）、`--pdf-compression jpeg` で `DCTDecode`（`quality=95`, `subsampling=0`）。
+  - 未解決 `FAILED` 時は `-o` を書かず `<stem>.draft.pdf`（未結合の継ぎ目で強制改ページ＋`UNJOINED <from>-><to>` 区切り帯）・`<stem>.report.json`・`<stem>_seams/` を出力する。
+  - テスト: 可逆モードで PDF 内の画像ストリームを展開して元のページ画素と完全一致すること、ページ数を 10 と 50 で変えてもピークメモリがほぼ変わらない（差が 1 ページ分の生 RGB サイズ未満）こと、`FAILED` 時に `-o` が作られず `draft.pdf` が作られることを確認する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_pdf_and_cli.py`
 - [ ] `S2-7` `[Assistant可]`（`S2-6` 後、`[Main]` レビュー）: 合成データ通し回帰テストの拡充・実行回収
   - 対象: `stitcher/tests/test_regression.py`
@@ -203,7 +224,7 @@
 - [ ] `S1-4` `[Main]`: `CaptureAccessibilityService` 撮影ループと `takeScreenshot()` リトライ・`HardwareBuffer`/`Bitmap` 確実解放（`use`）
 - [ ] `S1-5` `[Main]`: `FramePersistence` 実装（`session.json` 生成、`*.tmp`→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32［`%08x`, `Locale.US`］、先頭 3 枚 `full` / 通常 `captureRoi`）
 - [ ] `S1-6` `[Main]`: `BottomDetector` とリソース監視実装（`cropRect` 基準 `baseRoi` 中央 70% の 64×128 再利用バッファ MAD < 2.0 が 2 回連続、最大フレーム数［初期 1000・設定変更可］、最大時間、空き容量 1GB 未満、`THERMAL_STATUS_SEVERE` 以上、手動停止 → すべて `event: "pause"`＋`reason`）
-- [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト
+- [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…・全パートに `export/partNNN.json`・一時停止中のみ実行＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト
 
 ## 8. Step 3: 長時間運用・再開・手動微調整（Step 1 + Step 2 統合）
 
