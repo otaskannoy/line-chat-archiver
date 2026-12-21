@@ -3,8 +3,16 @@ sessions/
 captures/
 output/
 *.session.zip
+*.pdf
 session.json
+capture.jsonl
 adjustments.json
+
+# samples/ 配下の合成ダミーデータは追跡対象とする
+!samples/**/session.json
+!samples/**/capture.jsonl
+!samples/**/adjustments.json
+!samples/**/*.pdf
 
 # Android
 .gradle/
@@ -12,7 +20,10 @@ adjustments.json
 local.properties
 *.iml
 .idea/
-captures/
+*.jks
+*.keystore
+*.apk
+*.aab
 
 # Python
 __pycache__/
@@ -22,7 +33,8 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# OS / editor
+# OS / editor / local env
 .DS_Store
 Thumbs.db
 .vscode/
+.env

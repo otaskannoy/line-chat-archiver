@@ -44,3 +44,63 @@
 
 - 承認内容と根拠：ユーザーの承認により、ファイル変更・調査・検証を伴う作業では原則毎回必ず開発ログと `handover.md` を更新し、`担当` 欄に AI ツール名・モデル名・役割を必須記載する方針に厳格化。あわせて Claude Code が `AGENTS.md` を参照するよう `CLAUDE.md` を配置。
 - 適用範囲と反映先：リポジトリ全体。[AGENTS.md](../../AGENTS.md)、[CLAUDE.md](../../CLAUDE.md)、[docs/devlog/README.md](README.md)、[docs/devlog/handover.md](handover.md)
+
+## user-20261221-lbnjdj
+
+- 日時：2026-12-21 20:19 +09:00
+- 担当：ユーザー（外部レビュー指摘の検証・記録：Claude Code / Claude Opus 5.5）
+- テーマ：Gemini による読み取り専用レビュー指摘（8 件）の事実確認
+- 作業識別子：review-gemini-1, phase0
+- 確認した統合先のコミット：`d7d7d05`（`main`、`origin/main` より 1 コミット先行・未 push、`ac0a75a` を作者修正で amend 後）
+- 前提・参照：[user-20261221-m4p8x2](#user-20261221-m4p8x2)、[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)、[AGENTS.md](../../AGENTS.md)、`.gitignore`
+- 引継ぎ：各指摘はいずれも事実として成立。対応方針（下記 `[PROPOSAL]`）はユーザー未承認。ファイル変更は本ログと `handover.md` のみ。
+
+### [FACT] 指摘内容の確認結果
+
+- コミット作成者：`826ca4e`・`aa35586` と amend 前の `ac0a75a` で author 名・メールアドレスが異なっていた（リポジトリローカルの `user.name` / `user.email` は未設定・未 push）。その後 `d7d7d05` として amend 済み。
+- `.gitignore`：`session.json` / `adjustments.json` がスラッシュなしで記載されており全階層に一致するため、`samples/` 配下の合成セッションも除外される。`captures/` が重複記載。`*.pdf`、署名鍵（`*.jks` / `*.keystore`）は未記載。
+- 改行コード：WSL 側 `git ls-files --eol` で全 13 ファイルが `i/lf w/crlf`（インデックスは LF、作業ツリーは CRLF）。`.gitattributes` はなく、CRLF は Windows 側 `core.autocrlf` に依存している。WSL 側 `git status` で全ファイルが変更扱いになるが、`git diff --ignore-cr-at-eol` は差分なしで、改行のみの差分と確認。
+- スクロール方向：[docs/architecture.md](../architecture.md) は「最下部で自動停止」「最下部確認用 `[0, 30px]`」から古い→新しい方向（下方向）の撮影を示唆する一方、Phase 0 項目 8 は「過去履歴の追加読み込み」を挙げており、撮影方向・`dy` の符号・結合順の定義が文書上にない。
+- スキーマ：[docs/session-format.md](../session-format.md) は項目名リストのみ。キーは既存記述から事実上 camelCase だが、`crc32` / `sha256` の選択、`cropRect` の型、時刻形式、撮影状態の列挙値、`adjustments.json` のペア表現は未定義。
+- 不変性と再開：`session.json` を不変とする記述（[AGENTS.md](../../AGENTS.md)、[docs/architecture.md](../architecture.md)）と、最終連番からの再開記述が併存し、撮影中の書き込み方式が未定義。
+- 対応環境：minSdk・Python バージョンは未記載（`takeScreenshot()` は API 30 以上）。
+
+### [PROPOSAL] 対応案（未承認）
+
+- push 前に Windows 側 Git でリポジトリローカルの作者情報を設定し、`ac0a75a` を `--amend --reset-author` で作り直す（どの作者情報を使うかはユーザーが判断。`d7d7d05` として反映済み）。
+- `.gitattributes` に `* text=auto eol=crlf` を追加し、Windows・WSL どちらでも作業ツリーを CRLF に揃える。
+- `.gitignore` を整理（`captures/` 重複削除、`!samples/**/session.json` 等の例外、`*.pdf` と `!samples/**/*.pdf`、`*.jks` / `*.keystore`）。
+- Step 1 着手前に、撮影方向と `dy` 符号規約、JSON サンプル付きスキーマ、撮影中の追記方式（例：フレーム情報を JSONL で追記し、PC 側からは不変）、minSdk / Python バージョンを [docs/session-format.md](../session-format.md) と [docs/architecture.md](../architecture.md) に追記する。
+
+### [OPEN] 開発ログ記録対象の範囲
+
+- 確認済みの範囲：[AGENTS.md](../../AGENTS.md) の文面では読み取り専用レビューも「調査」に該当し記録対象となるため、本セッションを記録した。
+- 次の作業：読み取り専用レビューを記録対象に含めるか、「ファイル変更または実機・技術検証を伴う作業」に絞るかをユーザーが決める。
+
+## user-20261221-r8k5v3
+
+- 日時：2026-12-21 20:28 +09:00
+- 担当：ユーザー（レビュー指摘の反映・記録：Antigravity / Gemini）
+- テーマ：レビュー指摘（8 件＋補足）の設計・設定・規約への一括反映
+- 作業識別子：review-gemini-1, phase0
+- 確認した統合先のコミット：`d7d7d05`（`main`）
+- 前提・参照：[user-20261221-lbnjdj](#user-20261221-lbnjdj)、[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)、[AGENTS.md](../../AGENTS.md)
+- 引継ぎ：レビュー指摘と設計補足をすべて反映完了（amend 以外のファイル変更は未コミット）。Windows 側 Git で差分確認・コミット後、Phase 0 実機検証へ進む。
+
+### [DECISION] ユーザー承認に基づく 5 項目および設計・設定の反映
+
+- 承認内容と根拠：ユーザーの選択により、次の 5 項目と関連整理を一括反映。
+  1. リポジトリローカルの Git 作者情報を `OTAS菅野 <156728881+otaskannoy@users.noreply.github.com>` に設定し、未 push の `ac0a75a` を `--amend --reset-author` で `d7d7d05` に修正。
+  2. `.gitattributes` を案 A（基本 CRLF、`gradlew` / `*.sh` は LF、`*.jar` は binary）で追加。
+  3. セッション保存構造を `session.json`（作成後不変）＋ `capture.jsonl`（追記専用・`type` 付きイベント同居）へ分離し、「画像書き込み完了 → JSONL 追記」の順序とクラッシュ時 3 パターン復旧を定義。PC 側（`stitcher/`）からは元画像・`session.json`・`capture.jsonl` すべてを不変（読み取り専用）とする。
+  4. スクロール方向を **過去 → 最新（下向き・`direction: "down"`）**、最下部で自動停止、`dy > 0` を下方向進行と定義。
+  5. 開発ログの必須記録対象を「ファイル変更・実機確認・技術検証を伴う作業」に絞り、読み取り専用レビュー等は任意とする。
+- あわせて反映した整理：`.gitignore`（`captures/` 重複削除、`capture.jsonl`・`*.pdf`・署名鍵・APK/AAB・`.env` 追加、`samples/` 配下の合成データ例外追加）、`docs/session-format.md` の JSON 具体スキーマ（`camelCase` / ISO-8601 / `crc32`）、`plannedDy` 探索窓の倍率表記統一（`[plannedDy × 0.75, plannedDy × 1.25]`）、待機時間表記統一（終端ホールド時間・静止待機時間）、対応環境（Android 11 / API 30 以上、Python 3.11 以上）および Phase 0 記録先・判断基準。
+- 適用範囲と反映先：`.gitattributes`、`.gitignore`、`AGENTS.md`、`CLAUDE.md`、`README.md`、`stitcher/README.md`、`docs/architecture.md`、`docs/session-format.md`、`docs/devlog/README.md`、`docs/devlog/devlog-0001.md`、`docs/devlog/handover.md`
+
+### [FACT] 反映後の確認結果
+
+- Windows 側 Git で `ac0a75a` を `d7d7d05` へ amend 済み（作者・メールは `OTAS菅野 <156728881+otaskannoy@users.noreply.github.com>`、対象 6 ファイルのみ）。新規反映分は未コミット・未 push。
+- 全 11 ファイル（`.gitattributes`, `.gitignore`, `AGENTS.md`, `CLAUDE.md`, `README.md`, `stitcher/README.md`, `docs/architecture.md`, `docs/session-format.md`, `docs/devlog/README.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / CRLF 統一を確認（混在なし）。
+- 全 Markdown の相対リンク・アンカー 62 件すべてエラー 0 件、`docs/session-format.md` 内 JSON ブロック 2 件・JSONL ブロック 1 件（5 行）のパース成功を確認。
+- Windows 側 `git.exe check-ignore -v` で、`sessions/`・`output/`・ルート直下の `session.json` / `capture.jsonl` / `adjustments.json` / `*.pdf` は無視され、`samples/` 直下および `samples/s1/` 配下の同名ファイルは `!samples/**` で除外解除されることを確認。
