@@ -107,7 +107,7 @@ line-chat-archiver/
 ├─ .gitignore
 ├─ android/
 ├─ stitcher/
-├─ docs/              # architecture.md（本書）, session-format.md
+├─ docs/              # architecture.md（本書）, session-format.md, plan.md, devlog/
 ├─ samples/           # 合成ダミーのみ
 └─ README.md
 ```

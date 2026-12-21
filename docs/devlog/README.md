@@ -19,6 +19,7 @@ docs/devlog/
 | 確かめたいこと | 確認先と更新の契機 |
 | --- | --- |
 | 現在承認されている設計と制約 | [docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)。承認された変更を反映する |
+| 作業範囲・順番・マイルストーン・タスク | [docs/plan.md](../plan.md)。フェーズ完了や方針確定時に更新する |
 | リポジトリの作業規約・禁止事項 | [AGENTS.md](../../AGENTS.md)。規約変更時に更新する |
 | 相談の経緯、根拠、実機検証結果、レビュー | `docs/devlog/devlog-*.md`。セッション単位で追記する |
 | 次の作業を再開するための入口 | [handover.md](handover.md)。ログ追記と同じタイミングで更新する |
@@ -30,6 +31,7 @@ docs/devlog/
 - **Git 操作（`status` / `diff` / `add` / `commit` / `push` / `fetch` など）は Windows 側の Git を使用します。**
 - 改行コードは `.gitattributes` で基本 CRLF（`gradlew`・`*.sh` は LF）に揃えています。WSL 側 Linux `git` では変更操作（`add` / `commit` / `checkout` など）を行いません。
 - ログの検索には `rg` / `grep`、または Windows 側の `git grep` を使います。
+- Pull Request を更新（新規コミットを push）したときは、PR コメントに単独行で `/gemini review` を付けてコードレビューをトリガーします。
 
 ## 4. 作業の開始と終了
 

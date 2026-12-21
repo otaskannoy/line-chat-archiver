@@ -19,6 +19,7 @@ line-chat-archiver/
 
 - 設計仕様: [docs/architecture.md](docs/architecture.md)
 - セッション形式: [docs/session-format.md](docs/session-format.md)
+- 実装計画・タスク: [docs/plan.md](docs/plan.md)
 - 開発ログ運用ガイド: [docs/devlog/README.md](docs/devlog/README.md)
 - 引継ぎサマリ（作業再開の入口）: [docs/devlog/handover.md](docs/devlog/handover.md)
 
@@ -33,6 +34,7 @@ line-chat-archiver/
 
 - **Git 操作は Windows 側を使用する。** WSL 側の Linux `git` でステージ・コミット・チェックアウト等の書き込み操作を行わない。
 - 改行コードは `.gitattributes` に従い、基本 **CRLF（UTF-8）**、`gradlew`・`*.sh` は **LF** とし、ファイル内で混在させない。
+- **PR 更新時のレビュー依頼**: Pull Request のブランチへ新規コミットを push して PR を更新したときは、PR コメントに単独行で `/gemini review` を付けてコードレビューをトリガーする。
 
 ## 厳守・禁止事項
 
