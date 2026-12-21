@@ -161,3 +161,28 @@
 - 変更した 4 ファイル（`docs/architecture.md`, `docs/session-format.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
 - 全 Markdown の相対リンク・アンカー 69 件すべてエラー 0 件、`docs/session-format.md` 内 JSON ブロック 2 件（`formatVersion: "0.2"`）・JSONL ブロック 1 件（7 行）のパース成功を確認。
 - Windows 側 `git.exe status --short` で対象 4 ファイルのみ変更（`M`）を確認。
+
+## user-20261221-h6v9c2
+
+- 日時：2026-12-21 20:53 +09:00
+- 担当：ユーザー（Issue #1 反映・コミット・記録：Antigravity / Gemini）
+- テーマ：Issue #1（`session-format` 細部 3 点＋補足）の反映
+- 作業識別子：issue-1, phase0
+- 確認した統合先のコミット：`361852e`（`main`）
+- 前提・参照：[user-20261221-p3n7d4](#user-20261221-p3n7d4)、[docs/session-format.md](../session-format.md)、[docs/architecture.md](../architecture.md)（GitHub Issue #1）
+- 引継ぎ：Issue #1 の細部 3 点と補足を反映・コミット完了（未 push、Issue #1 は未クローズ）。次は Phase 0 実機検証へ進む。
+
+### [DECISION] Issue #1 の細部 3 点および補足の反映
+
+- 承認内容と根拠：ユーザーの指示により、GitHub Issue #1（Muse 指摘 3 点）および Opus・Gemini の補足を反映。
+  1. CRC-32 を標準 IEEE（多項式 `0xEDB88320`）・エンコード後画像バイト列全体への計算と定義し、Kotlin/Python 参照式とテストベクタ（`"123456789"` → `"cbf43926"`）を明記。
+  2. `imageFormat` と拡張子の対応表（`WEBP_LOSSLESS` → `.webp`、`PNG` → `.png`、セッション内混在なし）を追加し、`file` を `^frames/\d{5,}\.(webp|png)$` ＋ `"%05d".format(index)` 一致＋シンボリックリンク拒否に限定。あわせて ZIP 展開時の Zip Slip 対策を明記。
+  3. `adjustments.json` の厳格バリデーション（`toIndex <= fromIndex`、`capture.jsonl` 上の未存在 index、半開区間 `[fromIndex, toIndex)` の重複、`dy` が非整数または負はエラー停止）、`dy == 0` の意味（新規行追加なしで起点維持）、`dy >= baseRoi高さ` の警告を明記。
+- 適用範囲と反映先：`docs/session-format.md`、`docs/architecture.md`、`docs/devlog/devlog-0001.md`、`docs/devlog/handover.md`
+
+### [FACT] 反映後の確認結果
+
+- 変更した 4 ファイル（`docs/session-format.md`, `docs/architecture.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
+- 全 Markdown の相対リンク・アンカー 73 件すべてエラー 0 件、`docs/session-format.md` の `### バリデーションとエラー条件` が 1 箇所のみであることを確認。
+- `docs/session-format.md` 内 JSON ブロック 2 件（`formatVersion: "0.2"`）・JSONL ブロック 1 件（7 行、うち `frame` 3 行すべての `file` が `^frames/(\d{5,})\.(webp|png)$`・5 桁ゼロ埋め `index`・`.webp` 拡張子に一致）の検証に成功。
+- Python 3 `format(zlib.crc32(b"123456789"), "08x")` が `"cbf43926"` を返すことを確認。

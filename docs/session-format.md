@@ -23,7 +23,10 @@ Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッシ�
 - 文字コード: UTF-8
 - 時刻: ISO-8601（タイムゾーン付き、例: `2026-12-21T20:30:00+09:00`）
 - 座標系・矩形: 元画面左上を `(0, 0)` とし、矩形（`baseRoi` / `captureRoi` / `cropRect`）は `{ "left": int, "top": int, "right": int, "bottom": int }`（px 単位、**半開区間 `[left, right) × [top, bottom)`**。`right`・`bottom` は含まない。Android `Rect` および Python スライス `img[top:bottom, left:right]` と一致）
-- チェックサム: `crc32`（8 桁小文字 16 進文字列）
+- チェックサム: **標準 CRC-32（IEEE、多項式 `0xEDB88320`）** を **保存した画像ファイルのバイト列全体（エンコード後）** に対して計算し、符号なし 32bit 値をゼロ埋め 8 桁小文字 16 進文字列で表す（エンコード前の画素データではない）。
+  - Kotlin（Android）: `java.util.zip.CRC32` で計算し `"%08x".format(crc.value)`
+  - Python 3（PC）: `format(zlib.crc32(data), "08x")`
+  - テストベクタ: ASCII 文字列 `"123456789"` → `"cbf43926"`
 - スクロール方向と `dy` の数式定義: `direction: "down"`（過去 → 最新、下向き）。元画面座標（px）において **「フレーム `i+1` の `y` 行目の内容 ＝ フレーム `i` の `y + dy` 行目の内容」** と定義する（下方向への進行が `dy > 0`）。
 
 ## session.json
@@ -69,7 +72,12 @@ Android 側の撮影ロガーと PC 側の結合ツールを結ぶ、セッシ�
 
 - `plannedDy` は `baseRoi` 高さ（`bottom - top`）基準の正の値です。
 - `scroll.holdDurationMs` は終端ホールド時間、`scroll.settleWaitMs` は静止待機時間です。
-- `imageFormat` は `"WEBP_LOSSLESS"` または `"PNG"` です。
+- `imageFormat` は `"WEBP_LOSSLESS"` または `"PNG"` です。撮影途中で設定を変更しないため、1 セッション内で拡張子が混ざることはありません。
+
+| `imageFormat` | 拡張子 |
+| --- | --- |
+| `"WEBP_LOSSLESS"` | `.webp` |
+| `"PNG"` | `.png` |
 
 ## capture.jsonl
 
@@ -120,6 +128,13 @@ Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sy
 4. `capture.jsonl` に行があるのに画像が欠損または `crc32` 不一致 → 欠損フレームとして扱い、PC 側は `i↔i+2` 復旧へ回す。
 5. `capture.jsonl` の最終行が JSON として不完全 → Android 側は再開時にその行を切り詰めて有効な最終 `index` から再開（`resume` イベントの `reason: "crash_recovery"` を記録）し、PC 側も警告ログを出してその行を破棄する。
 
+### パス検証と ZIP 展開時の安全対策
+
+- `frame` 行の `file` は、`^frames/\d{5,}\.(webp|png)$` に一致する POSIX 相対パスに限定します（絶対パス、`../`、`\`、ドライブ名等は自動的に拒否）。
+- 数字部分が `"%05d".format(index)`（Python: `f"{index:05d}"`）と文字列一致し、かつ拡張子が `session.json` の `imageFormat` に対応することを確認します。
+- `frames/` または対象画像ファイルがシンボリックリンクである場合、PC 側（`stitcher/`）はエラーで拒否します。
+- ZIP を `stitcher/` 側で展開する場合は、展開前に全エントリ名を検査し、絶対パス・`..`・展開先セッションフォルダ外を指すエントリを拒否します（Zip Slip 対策）。
+
 ### 再開直後のアンカー撮影
 
 一時停止・クラッシュから再開する際は、最下部判定の連続低差分カウンタをリセットし、**スクロール前に 1 枚目を `imageType: "full"` で撮影**します。この 1 枚目は直前と同一画面になりうるため、Android 側の最下部判定の連続カウントには含めません。
@@ -129,6 +144,18 @@ Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sy
 手動微調整は、元画像・`session.json`・`capture.jsonl` を書き換えず、別ファイル `adjustments.json` に保存します。再実行時は、自動推定より `adjustments.json` の値を優先します。
 
 - `fromIndex` / `toIndex` は隣接ペア（`toIndex = fromIndex + 1`）だけでなく、欠損フレームを飛ばしてつなぐペア（`toIndex > fromIndex`、例: `fromIndex + 2`。間のフレームはスキップ扱い）も許容します。
+
+### バリデーションとエラー条件
+
+読み込み時に以下を検証し、違反があれば**該当項目番号（配列インデックス）と `(fromIndex, toIndex)` ペアを含むエラーメッセージ**を出して停止します（暗黙の上書き・無視はしません）。
+
+1. `toIndex <= fromIndex`
+2. `fromIndex` または `toIndex` が `capture.jsonl` の有効な `frame` 行に存在しない（結合途中の重複破棄の有無とは独立に、`capture.jsonl` 上の存在で判定）
+3. 各 override が覆う半開区間 `[fromIndex, toIndex)` 同士が重なる（同一ペア重複、`20→22` と `21→22`、`20→22` と `20→21` など）。連結点での接続（例: `12→13` と `13→14`、`[12, 13)` と `[13, 14)`）は許容
+4. `dy` が整数でない、または `dy < 0`
+
+- `dy >= 0` を許容します。`dy == 0` は「`toIndex` のフレームから新しい行を足さない」ことを意味し、`toIndex` 自体は次のつなぎの起点として残ります（`12→13` に `dy: 0` を指定しつつ `13→14` を続ける指定も有効）。
+- `dy >= baseRoi高さ`（`baseRoi.bottom - baseRoi.top`）の場合は 2 枚の間に重なりがなく隙間が生じるため、打ち間違い検知のためエラーではなく**警告**を出します。
 
 ```json
 {

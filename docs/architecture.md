@@ -58,6 +58,7 @@
 - `stitcher/`（PC 側）からは元画像・`session.json`・`capture.jsonl` をすべて不変（読み取り専用）とし、書き換えない。
 - 別ファイル `adjustments.json` に、対象フレーム（index ペア）、修正後 `dy`、理由、更新日時を保存し、再実行時は自動推定より優先する。
 - index ペアは隣接（`toIndex = fromIndex + 1`）に加え、欠損フレームを跨ぐペア（`toIndex > fromIndex`、例: `fromIndex + 2`）も許容する。
+- `adjustments.json` の厳格バリデーション（半開区間 `[fromIndex, toIndex)` 重複・`toIndex <= fromIndex`・未存在 index・`dy < 0` はエラー停止、`dy == 0` は新規行追加なしで起点維持、`dy >= baseRoi高さ` は警告）および `file` パス検証・Zip Slip 対策の詳細は [session-format.md](session-format.md) を参照。
 
 ## 一時停止からの再開ルール
 
