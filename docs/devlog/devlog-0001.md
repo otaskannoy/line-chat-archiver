@@ -254,3 +254,29 @@
 
 - 変更した 5 ファイル（`AGENTS.md`, `docs/devlog/README.md`, `docs/plan.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
 - 全 Markdown の相対リンク・アンカー 93 件すべてエラー 0 件、`devlog-0001.md` の全 10 セッション見出しを確認。
+
+## user-20261221-g7n3p5
+
+- 日時：2026-12-21 21:28 +09:00
+- 担当：ユーザー（LICENSE 削除・計画粒度詳細化・記録：Antigravity / Gemini）
+- テーマ：`LICENSE`（MIT）の撤回削除と、メイン（Gemini Neon）／アシスタント（Qwen4）体制に向けた `docs/plan.md` の詳細化
+- 作業識別子：license, plan, phase0
+- 確認した統合先のコミット：`ad41909`（`main`、PR #2 マージ後）
+- 前提・参照：[user-20261221-w4x9k1](#user-20261221-w4x9k1)、[docs/plan.md](../plan.md)、[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：`LICENSE` 削除および `docs/plan.md` の他 LLM 委任向け詳細化を `main` へ直接コミット。次は Phase 0（`P0-0`）または Step 2 先行（`S2-1`）へ進む。
+
+### [DECISION] MIT ライセンスの撤回と LLM 役割分担に基づく計画詳細化
+
+- 承認内容と根拠：ユーザーの決定により、次の 2 点を反映。
+  1. `LICENSE`（MIT）ファイルを削除し、ライセンス未設定（通常の著作権保護・個人用ツール）に戻す。他ドキュメントからの `LICENSE` 参照がないことも事前に `grep` で確認済み。
+  2. 開発を担当する LLM の体制を「メイン：Gemini Neon、アシスタント：Qwen4（ローカル LLM）」と定め、アシスタントへ安全に切り出せる粒度になるよう `docs/plan.md` を改訂：
+     - 役割分担表（`[Main]` / `[Assistant可]` / `[Human]`）と Qwen4 切り出し原則（`S2-1` での骨格先行固定、1〜2 ファイル・15K トークン未満・会話ごと `/new`、曖昧時の推測禁止、メインによる実差分・テスト原本照合）を追加。
+     - 技術スタック（Python: `numpy` + `Pillow` + `pytest` 最小構成、Android: `minSdk 30` + `org.json` + 外部 CV なし）、`stitcher/` の 8 モジュール分割と CLI 引数・終了コード（`0`/`1`/`2`）、未確定定数の設定クラス集約ルール、Phase 0 の人間/LLM 作業境界を明記。
+     - `S2-3` を 1 ファイル単位の `S2-3a`（CRC-32・パス検証）・`S2-3b`（`adjustments` 検証）・`S2-3c`（フォルダ/ホワイトリスト ZIP ローダ）に分割し、PR #2 第 3 回レビューの有効観点（ホワイトリスト ZIP 展開、`dy ≈ 0` 基準フレーム維持、ページ単位順次 PDF 出力）も統合。
+- 適用範囲と反映先：`LICENSE`（削除）、`docs/plan.md`、`docs/devlog/devlog-0001.md`、`docs/devlog/handover.md`
+
+### [FACT] 反映後の確認結果
+
+- `LICENSE` ファイルの削除を確認。更新した 3 ファイル（`docs/plan.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
+- 全 Markdown の相対リンク・アンカー 100 件すべてエラー 0 件、`devlog-0001.md` の全 11 セッション見出しを確認。
+- Windows 側 `git.exe status --short` で対象 4 件のみ（`D LICENSE`、`M` 3 ファイル）を確認。
