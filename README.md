@@ -23,7 +23,7 @@ line-chat-archiver/
 └─ samples/   # 合成ダミーデータのみ
 ```
 
-設計の詳細は [docs/architecture.md](docs/architecture.md) を参照してください。開発ログと現在の引継ぎは [docs/devlog/handover.md](docs/devlog/handover.md)（運用ルールは [docs/devlog/README.md](docs/devlog/README.md)）を確認してください。
+設計の詳細は [docs/architecture.md](docs/architecture.md) を参照してください。実装計画とタスクは [docs/plan.md](docs/plan.md) を参照してください。開発ログと現在の引継ぎは [docs/devlog/handover.md](docs/devlog/handover.md)（運用ルールは [docs/devlog/README.md](docs/devlog/README.md)）を確認してください。
 
 ## 現在の状態
 

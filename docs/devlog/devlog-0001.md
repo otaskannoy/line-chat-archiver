@@ -186,3 +186,25 @@
 - 全 Markdown の相対リンク・アンカー 73 件すべてエラー 0 件、`docs/session-format.md` の `### バリデーションとエラー条件` が 1 箇所のみであることを確認。
 - `docs/session-format.md` 内 JSON ブロック 2 件（`formatVersion: "0.2"`）・JSONL ブロック 1 件（7 行、うち `frame` 3 行すべての `file` が `^frames/(\d{5,})\.(webp|png)$`・5 桁ゼロ埋め `index`・`.webp` 拡張子に一致）の検証に成功。
 - Python 3 `format(zlib.crc32(b"123456789"), "08x")` が `"cbf43926"` を返すことを確認。
+
+## user-20261221-t5m8r2
+
+- 日時：2026-12-21 20:58 +09:00
+- 担当：ユーザー（実装計画書作成・記録：Antigravity / Gemini）
+- テーマ：実装計画・タスク一覧（`docs/plan.md`）の作成
+- 作業識別子：plan, phase0
+- 確認した統合先のコミット：`49d4e1e`（`main`、GitHub Issue #1 クローズ済みとのユーザー報告あり）
+- 前提・参照：[user-20261221-h6v9c2](#user-20261221-h6v9c2)、[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)、[docs/plan.md](../plan.md)
+- 引継ぎ：2 段階計画（Phase 0 と Step 2 `samples/`+`stitcher/` は今すぐ着手可、Step 1 `android/` 本実装詳細は Phase 0 結果で確定）を `docs/plan.md` に整備（PR 作成）。次はレビュー・マージ後、Phase 0 実機検証または `samples/`+`stitcher/` 先行タスクへ進む。
+
+### [DECISION] 実装計画の置き場所と 2 段階構成
+
+- 承認内容と根拠：ユーザーの指示により、実装計画・タスク一覧を `docs/plan.md` に作成。Phase 0（実機検証）と Step 2 先行（`samples/` + `stitcher/`）を今すぐ着手可能とし、Step 1（`android/` 本実装の詳細・採用パラメータ）は Phase 0 実測結果の後に確定する 2 段階構成を採用。
+- 適用範囲と反映先：`docs/plan.md`、`AGENTS.md`、`README.md`、`docs/architecture.md`、`docs/devlog/README.md`、`docs/devlog/devlog-0001.md`、`docs/devlog/handover.md`
+
+### [FACT] 確認状況
+
+- ユーザーより GitHub Issue #1 のクローズを確認済みとの報告あり。
+- 新規・変更 7 ファイル（`docs/plan.md`, `AGENTS.md`, `README.md`, `docs/architecture.md`, `docs/devlog/README.md`, `docs/devlog/devlog-0001.md`, `docs/devlog/handover.md`）の UTF-8 / 純粋な CRLF 統一を確認（混在なし）。
+- 全 Markdown の相対リンク・アンカー 87 件すべてエラー 0 件、`devlog-0001.md` の全 8 セッション見出しを確認。
+- Windows 側 `git.exe status --short` で対象 7 ファイルのみ（`?? docs/plan.md`、`M` 6 ファイル）を確認。

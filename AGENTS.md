@@ -19,6 +19,7 @@ line-chat-archiver/
 
 - 設計仕様: [docs/architecture.md](docs/architecture.md)
 - セッション形式: [docs/session-format.md](docs/session-format.md)
+- 実装計画・タスク: [docs/plan.md](docs/plan.md)
 - 開発ログ運用ガイド: [docs/devlog/README.md](docs/devlog/README.md)
 - 引継ぎサマリ（作業再開の入口）: [docs/devlog/handover.md](docs/devlog/handover.md)
 
