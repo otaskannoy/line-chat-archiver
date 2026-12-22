@@ -57,7 +57,7 @@
 ### `stitcher/`（PC 側・Python 3.11 以上）
 
 - **使用パッケージ（最小構成）**:
-  - 実行依存: `numpy`（縮小・縦エッジ・パッチ分散・Trimmed Mean SAD 計算）、`Pillow`（WebP / PNG 読み書き、および可変長複数ページ PDF 出力）
+  - 実行依存: `numpy`（縮小・縦エッジ・パッチ分散・Trimmed Mean SAD 計算）、`Pillow`（WebP / PNG 読み書き、PDF 埋め込み用の PNG / JPEG エンコード）
   - 開発・テスト依存: `pytest`
   - 上記以外の外部パッケージ（`opencv-python` 等）は原則追加しない。追加が必要な場合は事前に `[Human]` の承認を取る。
 - **ディレクトリ配置（src レイアウト）**:
@@ -155,10 +155,10 @@
 
 `S2-1` で `[Main]` が骨格・型・設定クラスを確定した後は、`[Assistant可]` タスクを 1 つずつ Qwen4 等へ切り出せます。各タスクの完了確認は WSL2 の `.venv` 上で `pytest` を実行して行います。
 
-- [ ] `S2-1` `[Main]`: Python プロジェクト骨格・設定クラス・共通型・テスト基盤の確定
+- [x] `S2-1` `[Main]`: Python プロジェクト骨格・設定クラス・共通型・テスト基盤の確定
   - 対象: `stitcher/pyproject.toml`, `stitcher/src/stitcher/__init__.py`, `stitcher/src/stitcher/__main__.py`, `stitcher/src/stitcher/config.py`, `stitcher/src/stitcher/models.py`, `stitcher/tests/test_smoke.py`
   - 全データクラス・例外階層・`StitchConfig` 初期定数（ZIP サイズ上限を含む）・各モジュールの関数シグネチャを確定する。
-  - `adjustments.py` のシグネチャは、`capture.jsonl` の有効な frame index 集合と `baseRoi` 高さを引数で受け取る形に固定する（例: `load_adjustments(path: Path, valid_indices: frozenset[int], base_roi_height: int) -> list[AdjustmentOverride]`）。これによりローダ（`S2-3c`）を待たずに `S2-3b` を切り出せる。
+  - `adjustments.py` のシグネチャは、`capture.jsonl` の有効な frame index 集合と `baseRoi` 高さを引数で受け取る形に固定する（例: `load_adjustments(path: Path, valid_indices: frozenset[int], base_roi_height: int) -> tuple[list[AdjustmentOverride], list[str]]`）。これによりローダ（`S2-3c`）を待たずに `S2-3b` を切り出せる。`S2-3b` で ZIP 内読込用の `parse_adjustments_bytes` も追加する。
   - smoke テストでリポジトリ直下からの `.venv/bin/python -m stitcher --help` 成功も確認する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_smoke.py`
 - [ ] `S2-2` `[Assistant可]`（`S2-1` 後）: 合成ダミーセッション生成器と最小フィクスチャ作成

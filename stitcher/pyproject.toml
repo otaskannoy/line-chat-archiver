@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stitcher"
+version = "0.1.0"
+description = "LINE トーク履歴キャプチャの結合・PDF 出力ツール"
+requires-python = ">=3.11"
+dependencies = ["numpy", "Pillow"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

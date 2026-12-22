@@ -1,9 +1,10 @@
 # 引継ぎサマリ
 
-- 最終更新：2026-12-21
-- 反映済み位置：[user-20261221-xqqoia（Issue #3・#4 の一括反映）](devlog-0001.md#user-20261221-xqqoia)
+- 最終更新：2026-12-22
+- 反映済み位置：[user-20261222-s2p1a7（S2-1 実装と PR-A 作成）](devlog-0001.md#user-20261222-s2p1a7)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
 
-- `phase0`: 実機検証以外の設計・データ形式・クラス/モジュール分割・実行環境分担をすべて事前確定済み（[docs/architecture.md](../architecture.md)、[docs/session-format.md](../session-format.md)、[docs/plan.md](../plan.md)）。次は `P0-0`（`android/` 共通骨格＋`probe` パッケージ作成）または `S2-1`（`stitcher/` 骨格・`StitchConfig`・共通型確定 → `S2-2` / `S2-3a〜c` を Qwen4 へ切り出し）に着手可能。[事前確定記録](devlog-0001.md#user-20261221-c8f4j2)。Issue #3・#4 の指摘（PDF 可逆出力、`FAILED` 時の `draft.pdf`、ZIP マニフェスト、src レイアウト等）は反映済み。[反映記録](devlog-0001.md#user-20261221-xqqoia)
+- `step2-stitcher`: `S2-1` 完了（PR-A `feat/s2-1-skeleton`）。自律開発モードで `S2-3a`〜`S2-3c`・`S2-2`（PR-B）→ `S2-4`（PR-C）→ `S2-5`〜`S2-7`（PR-D）を順次進行中。[S2-1 記録](devlog-0001.md#user-20261222-s2p1a7)
+- `phase0`: 実機検証（`P0-0`〜`P0-9`）は Android Studio 準備・Step 2 先行完了後に実施予定。[事前確定記録](devlog-0001.md#user-20261221-c8f4j2)
