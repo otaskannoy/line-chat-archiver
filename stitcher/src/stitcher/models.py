@@ -215,6 +215,7 @@ class StitchSummary:
     low_confidence_count: int
     failed_count: int
     page_count: int
+    skipped_frames: int = 0  # 復旧や手動指定で飛ばした、結合に使わないフレーム
 
 
 @dataclass(frozen=True, slots=True)

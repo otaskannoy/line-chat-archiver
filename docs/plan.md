@@ -182,18 +182,18 @@
   - 対象: `stitcher/src/stitcher/overlap.py`, `stitcher/tests/test_overlap.py`
   - 1/2 粗探索→等倍 ±4px 再評価、1 次/2 次探索窓、輝度＋縦エッジ、横 5 列×縦パッチ低分散除外＋Trimmed Mean SAD、`HIGH`/`LOW`/`FAILED` 判定、`dy ≈ 0` 重複破棄（直前の有効基準フレーム維持）、`i↔i+2` 復旧を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_overlap.py`
-- [ ] `S2-5` `[Main]`（`S2-4` 後）: `baseRoi` 統合計算・診断 `report.json`・継ぎ目プレビュー画像出力
+- [x] `S2-5` `[Main]`（`S2-4` 後）: `baseRoi` 統合計算・診断 `report.json`・継ぎ目プレビュー画像出力
   - 対象: `stitcher/src/stitcher/assembler.py`, `stitcher/tests/test_assembler.py`
   - 全フレーム（`full` / `captureRoi`）から `baseRoi` 範囲のみを出力対象として統合し（ヘッダ・フッタ除外）、`adjustments.json` 優先適用（`dy == 0` 起点維持、`toIndex > fromIndex` スキップ）、`report.json`（上位候補 `dy`、`adjustmentsSource`、`exitCode` 付き）、`LOW`/`FAILED` 区間の継ぎ目比較プレビュー PNG 出力を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_assembler.py`
-- [ ] `S2-6` `[Main]`（`S2-5` 後）: スマート改ページ・可変長ページ PDF 順次出力と CLI 実装
+- [x] `S2-6` `[Main]`（`S2-5` 後）: スマート改ページ・可変長ページ PDF 順次出力と CLI 実装
   - 対象: `stitcher/src/stitcher/pdf_writer.py`, `stitcher/src/stitcher/cli.py`, `stitcher/tests/test_pdf_and_cli.py`
   - 横幅 `baseRoi` 固定・縦可変長ページのスマート改ページ（目標 3000px、日付区切り孤立防止、1.3 倍延長・強制分割警告）、分割 PNG/WebP 副出力、CLI 引数・終了コード（`0`/`1`/`2`）を実装する。
   - PDF は Pillow の PDF 出力を使わず、外部依存なしの最小 PDF ライターでページごとに書き出して解放し、最後に xref を書く（OOM 防止）。画像は既定で PNG 予測付き `FlateDecode`（可逆）、`--pdf-compression jpeg` で `DCTDecode`（`quality=95`, `subsampling=0`）。
   - 未解決 `FAILED` 時は `-o` を書かず `<stem>.draft.pdf`（未結合の継ぎ目で強制改ページ＋`UNJOINED <from>-><to>` 区切り帯）・`<stem>.report.json`・`<stem>_seams/` を出力する。
   - テスト: 可逆モードで PDF 内の画像ストリームを展開して元のページ画素と完全一致すること、ページ数を 10 と 50 で変えてもピークメモリがほぼ変わらない（差が 1 ページ分の生 RGB サイズ未満）こと、`FAILED` 時に `-o` が作られず `draft.pdf` が作られることを確認する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_pdf_and_cli.py`
-- [ ] `S2-7` `[Assistant可]`（`S2-6` 後、`[Main]` レビュー）: 合成データ通し回帰テストの拡充・実行回収
+- [x] `S2-7` `[Assistant可]`（`S2-6` 後、`[Main]` レビュー）: 合成データ通し回帰テストの拡充・実行回収
   - 対象: `stitcher/tests/test_regression.py`
   - 動くスタンプ・写真・単色背景での継ぎ目ズレ 0 件、分割 ZIP 入力、`LOW`/`FAILED` 時の `report.json`＋継ぎ目プレビュー出力→`adjustments.json` 再実行での解決、各種不正入力拒否を通しで検証する。
   - 完了確認: `.venv/bin/python -m pytest -q`
