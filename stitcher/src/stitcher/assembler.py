@@ -1,0 +1,470 @@
+"""baseRoi の統合計算、診断 report.json、継ぎ目比較プレビュー。"""
+
+from __future__ import annotations
+
+import io
+import json
+from bisect import bisect_right
+from collections import OrderedDict
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from stitcher.config import StitchConfig
+from stitcher.models import (
+    AdjustmentOverride,
+    FrameRecord,
+    LoadedSession,
+    SessionMeta,
+    StitchReport,
+    StitchSummary,
+    TransitionResult,
+    ValidationError,
+)
+from stitcher.overlap import (
+    WARNING_DUPLICATE,
+    WARNING_RECOVERED,
+    WARNING_SKIPPED_PREFIX,
+    FrameFeatures,
+    OverlapThresholds,
+    estimate_features_overlap,
+    extract_features,
+)
+
+# TransitionResult.warnings に入れる値
+WARNING_MANUAL_OVERRIDE = "manual_override"
+
+_WHITE = (255, 255, 255)
+_RED = (220, 0, 0)
+_PREVIEW_STRIP_PX = 200
+_PREVIEW_LABEL_PX = 16
+_PREVIEW_LINE_PX = 4
+_PREVIEW_MIN_WIDTH = 260  # ラベルが切れない幅
+
+
+@dataclass(frozen=True, slots=True)
+class FramePlacement:
+    """1 フレームの baseRoi をセグメントのどこに置くか。"""
+
+    frame_index: int
+    y_start: int  # baseRoi の行 0 を置くセグメント内の Y 座標
+    crop_top_in_roi: int  # 出力に新しく足す baseRoi 内の先頭行
+    y_bottom: int
+
+
+@dataclass(frozen=True, slots=True)
+class SegmentPlan:
+    """途切れずにつながる 1 区間。"""
+
+    segment_index: int
+    width_px: int
+    height_px: int
+    placements: tuple[FramePlacement, ...]
+    preceded_by_failed: TransitionResult | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AssemblyResult:
+    meta: SessionMeta
+    segments: tuple[SegmentPlan, ...]
+    report: StitchReport  # pages は改ページ前のため空
+    has_failed: bool
+
+
+# --- 画像の取得と描画 ---
+
+
+def load_base_roi_rgb(session: LoadedSession, index: int) -> np.ndarray:
+    """フレーム index の baseRoi 部分を RGB (高さ x 幅 x 3, uint8) で返す。"""
+    data = session.read_frame_bytes(index)  # 未記録・欠損はここで ValidationError
+    record = next(f for f in session.frames if f.index == index)
+    crop, roi = record.crop_rect, session.meta.base_roi
+    if not (
+        crop.left <= roi.left
+        and crop.top <= roi.top
+        and roi.right <= crop.right
+        and roi.bottom <= crop.bottom
+    ):
+        raise ValidationError(f"フレーム {index}: cropRect が baseRoi を含んでいません: {crop}")
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            # 画素を展開する前に大きさを確認する
+            if image.size != (crop.width, crop.height):
+                raise ValidationError(
+                    f"フレーム {index}: 画像の大きさ {image.size} が cropRect と一致しません"
+                )
+            part = image.convert("RGB").crop(
+                (
+                    roi.left - crop.left,
+                    roi.top - crop.top,
+                    roi.right - crop.left,
+                    roi.bottom - crop.top,
+                )
+            )
+            return np.array(part, dtype=np.uint8)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValidationError(f"フレーム {index}: 画像を読み込めません: {exc}") from exc
+
+
+class SegmentRenderer:
+    """セグメントの任意の縦範囲を、必要なフレームだけ読んで描画する。"""
+
+    def __init__(self, session: LoadedSession, *, max_cached_frames: int = 2) -> None:
+        if max_cached_frames < 1:
+            raise ValueError("max_cached_frames は 1 以上にしてください")
+        self._session = session
+        self._max_cached = max_cached_frames
+        self._cache: OrderedDict[int, np.ndarray] = OrderedDict()
+
+    def _load(self, index: int) -> np.ndarray:
+        if index in self._cache:
+            self._cache.move_to_end(index)
+            return self._cache[index]
+        while len(self._cache) >= self._max_cached:
+            self._cache.popitem(last=False)
+        image = self._cache[index] = load_base_roi_rgb(self._session, index)
+        return image
+
+    def render_crop(self, segment: SegmentPlan, top_px: int, bottom_px: int) -> Image.Image:
+        """[top_px, bottom_px) を RGB 画像で返す。どのフレームもない行は白。"""
+        if top_px < 0 or bottom_px > segment.height_px or top_px >= bottom_px:
+            raise ValueError(
+                f"範囲が不正です: [{top_px}, {bottom_px}) / 高さ {segment.height_px}"
+            )
+        canvas = np.full((bottom_px - top_px, segment.width_px, 3), 255, dtype=np.uint8)
+        for placement in segment.placements:
+            first = max(top_px, placement.y_start + placement.crop_top_in_roi)
+            last = min(bottom_px, placement.y_bottom)
+            if first >= last:
+                continue
+            image = self._load(placement.frame_index)
+            canvas[first - top_px : last - top_px] = image[
+                first - placement.y_start : last - placement.y_start
+            ]
+        return Image.fromarray(canvas)
+
+
+# --- 統合計算 ---
+
+
+@dataclass(slots=True)
+class _Stitching:
+    """統合計算の結果（SegmentPlan にする前の状態）。"""
+
+    # (配置の列, 直前の FAILED の transitions 内の位置)
+    segments: list[tuple[list[FramePlacement], int | None]]
+    transitions: list[TransitionResult]
+    dedup_frames: int = 0
+    manual_overrides: int = 0
+
+
+def assemble_session(
+    session: LoadedSession,
+    *,
+    config: StitchConfig | None = None,
+    thresholds: OverlapThresholds | None = None,
+    seam_preview_dir: Path | None = None,
+    generated_at: str | None = None,
+) -> AssemblyResult:
+    """フレームのつなぎを決め、セグメント構成と診断レポートを返す。
+
+    手動指定は自動推定より優先する。dy == 0 の手動指定と重複フレームは基準フレーム
+    （anchor）を変えないが、同じ位置にあるので、その index を fromIndex とする
+    後続の手動指定も適用する。適用できない手動指定は ValidationError とする。
+    """
+    config = config if config is not None else StitchConfig()
+    usable = [f for f in session.frames if f.index not in session.missing_indices]
+    if not usable:
+        raise ValidationError("有効なフレームが 0 枚です")
+
+    state = _stitch(session, usable, config, thresholds)
+    transitions = tuple(state.transitions)
+    if seam_preview_dir is not None:
+        transitions = write_seam_previews(session, transitions, seam_preview_dir)
+
+    height = session.meta.base_roi.height
+    segments = tuple(
+        SegmentPlan(
+            segment_index=number,
+            width_px=session.meta.base_roi.width,
+            height_px=placements[-1].y_start + height,
+            placements=tuple(placements),
+            preceded_by_failed=None if failed is None else transitions[failed],
+        )
+        for number, (placements, failed) in enumerate(state.segments)
+    )
+    failed_count = sum(t.confidence == "FAILED" for t in transitions)
+    report = StitchReport(
+        format_version=config.format_version,
+        session_id=session.meta.session_id,
+        generated_at=generated_at
+        if generated_at is not None
+        else datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        adjustments_source=session.adjustments_source,
+        exit_code=1 if failed_count else 0,
+        summary=StitchSummary(
+            total_frames=len(session.frames),
+            used_frames=sum(len(s.placements) for s in segments),
+            dedup_frames=state.dedup_frames,
+            missing_frames=len(session.missing_indices),
+            manual_overrides=state.manual_overrides,
+            low_confidence_count=sum(t.confidence == "LOW" for t in transitions),
+            failed_count=failed_count,
+            page_count=0,
+        ),
+        transitions=transitions,
+        pages=(),
+    )
+    return AssemblyResult(session.meta, segments, report, report.exit_code == 1)
+
+
+def _stitch(
+    session: LoadedSession,
+    usable: list[FrameRecord],
+    config: StitchConfig,
+    thresholds: OverlapThresholds | None,
+) -> _Stitching:
+    meta = session.meta
+    height = meta.base_roi.height
+    indices = [f.index for f in usable]
+    positions = {index: position for position, index in enumerate(indices)}
+    overrides_by_from = {o.from_index: o for o in session.adjustments}
+    cache: dict[int, FrameFeatures] = {}
+
+    def features(frame: FrameRecord) -> FrameFeatures:
+        if frame.index not in cache:
+            cache[frame.index] = extract_features(
+                load_base_roi_rgb(session, frame.index), meta.base_roi, meta.base_roi, config
+            )
+        return cache[frame.index]
+
+    def match(a: FrameRecord, b: FrameRecord, duplicates: int) -> TransitionResult:
+        return estimate_features_overlap(
+            features(a),
+            features(b),
+            meta.scroll.planned_dy,
+            from_index=a.index,
+            to_index=b.index,
+            # 欠損フレームの分は進んでいるが、重複フレームの分は進んでいない
+            steps=max(1, b.index - a.index - duplicates),
+            config=config,
+            thresholds=thresholds,
+        )
+
+    state = _Stitching(
+        segments=[([FramePlacement(indices[0], 0, 0, height)], None)], transitions=[]
+    )
+    anchor, position, duplicates = usable[0], 1, 0
+    aliases = [anchor.index]  # anchor と同じ位置にあるフレーム
+
+    def place(frame: FrameRecord, dy: int) -> None:
+        placements = state.segments[-1][0]
+        previous = placements[-1]
+        y_start = previous.y_start + dy
+        crop_top = max(0, previous.y_bottom - y_start)
+        placements.append(FramePlacement(frame.index, y_start, crop_top, y_start + height))
+
+    while True:
+        override = next(
+            (overrides_by_from.pop(i) for i in aliases if i in overrides_by_from), None
+        )
+        if override is not None:
+            target = positions.get(override.to_index)
+            if target is None and override.dy > 0:
+                raise ValidationError(
+                    f"{_describe(override)}: toIndex の画像が欠損しているため適用できません"
+                )
+            state.manual_overrides += 1
+            state.transitions.append(
+                TransitionResult(
+                    override.from_index,
+                    override.to_index,
+                    override.dy,
+                    "HIGH",
+                    None,
+                    None,
+                    warnings=(WARNING_MANUAL_OVERRIDE,),
+                )
+            )
+            position = max(position, bisect_right(indices, override.to_index))
+            if override.dy == 0:
+                aliases.append(override.to_index)
+                if target is not None:  # 欠損分は missing_frames で数える
+                    state.dedup_frames += 1
+                    duplicates += 1
+            else:
+                anchor, duplicates = usable[target], 0
+                aliases = [anchor.index]
+                place(anchor, override.dy)
+            continue
+
+        if position >= len(usable):
+            break
+        for index in cache.keys() - {anchor.index, indices[position]}:
+            del cache[index]
+        target = position
+        result = match(anchor, usable[target], duplicates)
+        if (
+            result.confidence != "HIGH"
+            and position + 1 < len(usable)
+            # 手動指定の起点になるフレームは飛ばさない
+            and indices[position] not in overrides_by_from
+        ):
+            skipping = match(anchor, usable[position + 1], duplicates)
+            # LOW のフレームを飛ばした先が anchor と同じ画面なら、進んだ分が失われるため採用しない
+            loses_progress = (
+                result.confidence == "LOW" and WARNING_DUPLICATE in skipping.warnings
+            )
+            if skipping.confidence == "HIGH" and not loses_progress:
+                skipped = f"{WARNING_SKIPPED_PREFIX}{indices[position]}"
+                target = position + 1
+                result = replace(
+                    skipping, warnings=(*skipping.warnings, WARNING_RECOVERED, skipped)
+                )
+        state.transitions.append(result)
+        position = target + 1
+        if WARNING_DUPLICATE in result.warnings:
+            state.dedup_frames += 1
+            duplicates += 1
+            aliases.append(indices[target])
+            continue
+        anchor, duplicates = usable[target], 0
+        aliases = [anchor.index]
+        if result.confidence == "FAILED" or result.dy is None:
+            state.segments.append(
+                ([FramePlacement(anchor.index, 0, 0, height)], len(state.transitions) - 1)
+            )
+        else:
+            place(anchor, result.dy)
+
+    if overrides_by_from:
+        unused = ", ".join(_describe(o) for o in overrides_by_from.values())
+        raise ValidationError(
+            f"適用できない手動指定があります（fromIndex が欠損しているか、結合に使われません）: {unused}"
+        )
+    return state
+
+
+def _describe(override: AdjustmentOverride) -> str:
+    return f"override ({override.from_index}, {override.to_index})"
+
+
+# --- 継ぎ目プレビュー ---
+
+
+def write_seam_previews(
+    session: LoadedSession,
+    transitions: Sequence[TransitionResult],
+    preview_dir: Path,
+) -> tuple[TransitionResult, ...]:
+    """LOW / FAILED の継ぎ目の比較 PNG を書き、preview_file を設定して返す。
+
+    対象がなければフォルダを作らない。
+    """
+    updated = []
+    for transition in transitions:
+        if transition.confidence in ("LOW", "FAILED"):
+            name = f"seam_{transition.from_index:05d}_{transition.to_index:05d}.png"
+            preview_dir.mkdir(parents=True, exist_ok=True)
+            _render_seam(session, transition).save(preview_dir / name, "PNG")
+            transition = replace(transition, preview_file=name)
+        updated.append(transition)
+    return tuple(updated)
+
+
+def _render_seam(session: LoadedSession, transition: TransitionResult) -> Image.Image:
+    """上段に from の下端、下段に to を並べる。
+
+    候補 dy があれば下段は to の新しく増える行から始めるので、dy が正しければ
+    赤線の上下が連続して見える。なければ to の上端を並べる。
+    """
+    upper = load_base_roi_rgb(session, transition.from_index)
+    lower = load_base_roi_rgb(session, transition.to_index)
+    height, width = upper.shape[:2]
+    dy = transition.dy
+    if dy is None and transition.candidates:
+        dy = transition.candidates[0].dy
+    if dy is not None and 0 < dy < height:
+        start, note = height - dy, f"row {height - dy}, candidate dy={dy}"
+    else:
+        start, note = 0, "top, no candidate dy"
+    upper = upper[-_PREVIEW_STRIP_PX:]
+    lower = lower[start : start + _PREVIEW_STRIP_PX]
+
+    lower_label = _PREVIEW_LABEL_PX + len(upper) + _PREVIEW_LINE_PX
+    lower_top = lower_label + _PREVIEW_LABEL_PX
+    canvas = Image.new("RGB", (max(width, _PREVIEW_MIN_WIDTH), lower_top + len(lower)), _WHITE)
+    canvas.paste(Image.fromarray(upper), (0, _PREVIEW_LABEL_PX))
+    canvas.paste(Image.fromarray(lower), (0, lower_top))
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle(
+        (0, lower_label - _PREVIEW_LINE_PX, canvas.width - 1, lower_label - 1), fill=_RED
+    )
+    draw.text(
+        (4, 2),
+        f"from {transition.from_index} (bottom) {transition.confidence}",
+        fill=_RED,
+    )
+    draw.text((4, lower_label + 2), f"to {transition.to_index} ({note})", fill=_RED)
+    return canvas
+
+
+# --- report.json ---
+
+
+def serialize_report(report: StitchReport) -> dict[str, Any]:
+    """report.json の形（camelCase）の辞書にする。"""
+    summary = report.summary
+    return {
+        "formatVersion": report.format_version,
+        "sessionId": report.session_id,
+        "generatedAt": report.generated_at,
+        "adjustmentsSource": report.adjustments_source,
+        "exitCode": report.exit_code,
+        "summary": {
+            "totalFrames": summary.total_frames,
+            "usedFrames": summary.used_frames,
+            "dedupFrames": summary.dedup_frames,
+            "missingFrames": summary.missing_frames,
+            "manualOverrides": summary.manual_overrides,
+            "lowConfidenceCount": summary.low_confidence_count,
+            "failedCount": summary.failed_count,
+            "pageCount": summary.page_count,
+        },
+        "transitions": [
+            {
+                "fromIndex": t.from_index,
+                "toIndex": t.to_index,
+                "dy": t.dy,
+                "confidence": t.confidence,
+                "score": t.score,
+                "margin": t.margin,
+                "candidates": [{"dy": c.dy, "score": c.score} for c in t.candidates],
+                "previewFile": t.preview_file,
+                "warnings": list(t.warnings),
+            }
+            for t in report.transitions
+        ],
+        "pages": [
+            {
+                "pageNumber": p.page_number,
+                "topPx": p.top_px,
+                "bottomPx": p.bottom_px,
+                "heightPx": p.height_px,
+                "forcedBreak": p.forced_break,
+            }
+            for p in report.pages
+        ],
+    }
+
+
+def write_report_json(report: StitchReport, path: Path) -> None:
+    """report.json を UTF-8 / CRLF で書く。"""
+    text = json.dumps(serialize_report(report), ensure_ascii=False, indent=2) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\r\n")

@@ -548,6 +548,157 @@
 - `estimate_session_transitions` は `crop_rect` 参照のため `frames: Sequence[FrameRecord]` を受け取る形を承認。
 - 粗探索は 1/2 縮小の開始行を 1px ずらした組も併用し、奇数 `dy` の候補漏れを防止。
 
+## user-20261222-s25a4m
+
+- 日時：2026-12-22 20:42 +09:00
+- 担当：ユーザー（統括・レビュー・記録：Antigravity / Gemini Neon、実装：Claude Code / Sonnet 5.6）
+- テーマ：PR-C（#8）作成、`S2-5`（`assembler.py`）完了、Sonnet 2 ペイン（`w6:p5`/`w6:p6`）追加
+- 作業識別子：step2-stitcher, pr-c, s2-5, s2-7, audit
+- 確認した統合先のコミット：`8650d4e`（`feat/s2-4-overlap` → `feat/s2-5-7-assembler-pdf-cli`）
+- 前提・参照：[user-20261222-s24o6v](#user-20261222-s24o6v)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：PR-C [#8](https://github.com/otaskannoy/line-chat-archiver/pull/8) 作成済み（未マージ）。`S2-5` 完了。`w6:p2`（Opus 5.6）で `S2-6`（`pdf_writer.py` + `cli.py`）を実行中。追加された `w6:p5`（Sonnet 5.6）へ `S2-7`（`test_regression.py`）、`w6:p6`（Sonnet 5.6）へ PR-A〜C 読み取り専用監査を並列投入する。
+
+### [FACT] PR-C 作成
+
+- コミット `8650d4e`（5 ファイル、792 insertions / 4 deletions）を `origin/feat/s2-4-overlap` へ push。
+- PR [#8](https://github.com/otaskannoy/line-chat-archiver/pull/8)（`feat/s2-4-overlap` → `feat/s2-2-3-loader-and-synthetic`）を作成。全テスト `297 passed in 13.01s`。
+
+### [FACT] `S2-5` 実装・検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-S2-5-01.md`（所要 2 分 34 秒）。
+- 作成：`stitcher/src/stitcher/assembler.py`、`stitcher/tests/test_assembler.py`（UTF-8 / CRLF）。
+- オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_assembler.py` → `26 passed in 4.46s`（終了コード `0`）。
+- 継ぎ目プレビュー PNG を合成データで 1 枚生成し、`w6:p4` が目視確認済み。
+
+### [DECISION] `S2-5` 設計判断の承認
+
+- `dy == 0` の手動指定・自動重複破棄フレームは自動推定の基準 `anchor` を維持しつつ、同位置フレームの `index` も後続手動指定の `fromIndex` 起点として扱うことで仕様書（`13->14` 有効）と両立させる。
+- `fromIndex` が欠損等で起点にならない適用不能な手動指定は、黙殺せず `ValidationError`（CLI 終了コード `2`）とする。
+- `toIndex` が欠損の `dy == 0` 指定は `missingFrames` との二重計上を避け `dedupFrames` には数えず、`manualOverrides` のみ加算する。
+- `report.json` の `pages` には仕様書の例に合わせて `heightPx` も含める。
+
+### [FACT] 並列ペイン拡張
+
+- ユーザーにより Claude Code / Sonnet 5.6 の 2 ペイン（`w6:p5`, `w6:p6`）を追加。`w6:p5` は `S2-7` 回帰テスト実装、`w6:p6` は PR-A〜C 読み取り専用仕様・セキュリティ監査へ割り当てる。
+
+## user-20261222-s26p3k
+
+- 日時：2026-12-22 20:43 +09:00
+- 担当：ユーザー（統括・レビュー・記録：Antigravity / Gemini Neon、実装：Claude Code / Opus 5.6）
+- テーマ：`S2-6`（`pdf_writer.py`・`cli.py`）実装完了と PR-D 監査着手
+- 作業識別子：step2-stitcher, s2-6, audit
+- 確認した統合先のコミット：`8650d4e`（`feat/s2-4-overlap` → `feat/s2-5-7-assembler-pdf-cli`）
+- 前提・参照：[user-20261222-s25a4m](#user-20261222-s25a4m)、[docs/architecture.md](../architecture.md)
+- 引継ぎ：`S2-6` 完了。`w6:p4`（Sonnet 5.6）で PR-D（`assembler.py`・`pdf_writer.py`・`cli.py`）読み取り専用監査、`w6:p5`（Sonnet 5.6）で `S2-7`、`w6:p6`（Sonnet 5.6）で PR-A〜C 監査を並列実行中。
+
+### [FACT] `S2-6` 実装・検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-S2-6-01.md`（所要 4 分 33 秒）。
+- 作成・変更：`stitcher/src/stitcher/pdf_writer.py`（新規）、`stitcher/src/stitcher/cli.py`（`_EXIT_NOT_IMPLEMENTED = 70` 削除・本処理実装）、`stitcher/tests/test_pdf_and_cli.py`（新規、32 テスト）。すべて UTF-8 / CRLF。
+- オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_pdf_and_cli.py stitcher/tests/test_assembler.py stitcher/tests/test_smoke.py` → `90 passed in 15.30s`（終了コード `0`）。
+- 必須要件確認：可逆 PDF（PNG 予測 `Predictor 15` / `FlateDecode`）のストリーム展開画素完全一致、`tracemalloc` 10 ページ vs 50 ページのピーク差 < 1 ページ生 RGB サイズ、終了コード `0`/`1`/`2`（`FAILED` 時に `-o` 未作成・`<stem>.draft.pdf` / `<stem>.report.json` / `<stem>_seams/` 自動作成・`--pages-dir` スキップ）を確認。
+- 参考計測（1080×2400、16 フレーム）：結合計算 8.9 秒、5 ページ出力 1.7 秒、最大メモリ 195 MB、強制分割 0 件。
+
+### [DECISION] `S2-6` 設計判断の承認
+
+- 改ページ位置：単色背景での同点を避けるため、余白とみなせる行のうち目標 3000px に最も近い位置を選択。
+- 端数回避：残りが目標 +100px 以内なら 1 ページにまとめる。
+- 入力保護：出力先が入力 ZIP や `session.json` / `capture.jsonl` / `adjustments.json` / `frames/` / `export/` 等と衝突する場合は処理前に終了コード `2`。
+- 未確認・既知リスク：実 PDF ビューアでの表示確認、写真壁紙での余白検出率、数百フレーム規模の時間・メモリ計測、プレビュー書込後のディスク不足等では先に書いたファイルが残る点。
+
+## user-20261222-aud1bc
+
+- 日時：2026-12-22 20:44 +09:00
+- 担当：ユーザー（統括・記録：Antigravity / Gemini Neon、独立監査：Claude Code / Sonnet 5.6）
+- テーマ：PR-A〜C（`S2-1`〜`S2-4`）独立仕様・セキュリティ監査結果
+- 作業識別子：step2-stitcher, audit, pr-a, pr-b, pr-c
+- 確認した統合先のコミット：`8650d4e`（`feat/s2-4-overlap`）
+- 前提・参照：[user-20261222-s26p3k](#user-20261222-s26p3k)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：重大指摘は 0 件。`S2-7`（`w6:p5`）および PR-D 監査（`w6:p4`）の完了待ち。
+
+### [FACT] 監査結果（`/tmp/herdr-work/lca/worklog-AUDIT-PRABC-01.md`）
+
+- 判定：**重大 0 / 中 2 / 軽微 5**（リポジトリ変更なし・読み取り専用、所要 1 分 45 秒）。
+- 問題なし確認：キー名・型（`bool` 拒否）・半開区間・`dy` 符号・イベント `reason`・不完全最終行処理・`adjustments` 4 エラー条件と優先順位・マニフェスト検証・ZIP ホワイトリスト／Zip Slip／`STORE`／上限・読み取り専用保護。
+- M-2（`overlap.py` が `override` を受け取らない点）は `S2-5`（`assembler.py`）側で直接処理・交差回避済み。
+
+### [OPEN] 監査で見つかった改善候補（非ブロッカー）
+
+- **M-1**：`session_loader.py` が `baseRoi ⊆ captureRoi`・`baseRoi ⊆ cropRect` を検証していない（1 枚セッションで `overlap.py` の検査を通らない可能性）。
+- **L-1**：5000 桁のフレーム名や ZIP 汎用フラグ bit 5 で `ValueError` / `NotImplementedError` が `StitcherError` 外に漏れる。
+- **L-2**：`OverlapThresholds` が `StitchConfig` に未統合（`plan.md` 記載との整理）。
+- **L-3**：`adjustments.json` の重複 JSON キーが後勝ちで受理される。
+- **L-4**：BOM 付き UTF-8 の `adjustments.json` を拒否する（`[DECISION]` 通り仕様維持中）。
+- **L-5**：`overlap.py` で 1 枚飛ばした先が重複の場合、次の `steps` が 1 多くなる。
+- 境界条件整理（0 枚・全欠損の終了コード仕様、巨大寸法画像、連続欠損 3 枚以上等）も `worklog-AUDIT-PRABC-01.md` に記録済み。
+
+## user-20261222-s27r9t
+
+- 日時：2026-12-22 20:45 +09:00
+- 担当：ユーザー（統括・レビュー・記録：Antigravity / Gemini Neon、テスト実装：Claude Code / Sonnet 5.6）
+- テーマ：`S2-7`（`test_regression.py` 合成データ通し回帰テスト）完了
+- 作業識別子：step2-stitcher, s2-7, pr-d
+- 確認した統合先のコミット：`8650d4e`（`feat/s2-4-overlap` → `feat/s2-5-7-assembler-pdf-cli`）
+- 前提・参照：[user-20261222-aud1bc](#user-20261222-aud1bc)、[docs/plan.md](../plan.md)
+- 引継ぎ：`S2-1`〜`S2-7` 全 9 タスクの実装・単体／通しテストが完了。`w6:p4` の PR-D 監査完了を待って最終確認・PR-D 作成へ進む。
+
+### [FACT] `S2-7` 実装・検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-S2-7-01.md`（所要 2 分 43 秒）。
+- 作成：`stitcher/tests/test_regression.py`（新規、UTF-8 / CRLF、24 テスト）。
+- シナリオ：5 種 content＋`full`/`captureRoi` 混在 19 フレーム結合、分割 ZIP（`part001` 自動検出・全パート逆順明示）とフォルダ入力の PDF バイト列一致、重複＋欠損（CRC 破損／欠落）、`FAILED`（過大シフト／上方向戻り）→終了 `1`・`-o` 未作成・既存 `-o` 不変・`draft.pdf`/`report.json`/`_seams/` 自動出力→`--adjustments` 再実行で終了 `0`、不正入力拒否（終了 `2`）、`--pages-dir`（`png`/`webp`）×`--pdf-compression`（`lossless`/`jpeg`）、`samples/minimal_v02` 読み取り専用通し実行（全ファイルハッシュ不変）。
+- オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_regression.py` → `24 passed in 16.20s`（終了コード `0`）。
+- 補足：初回実行の 2 件失敗は重複破棄後の区間を `3→4` としたテスト側誤りで、仕様通り `2→4` へ修正済み。CLI 経由の `LOW`-only ケースと画素直接比較は未追加（`[OPEN]` 扱い）。
+
+## user-20261222-aud2d8
+
+- 日時：2026-12-22 20:46 +09:00
+- 担当：ユーザー（統括・記録：Antigravity / Gemini Neon、監査：Claude Code / Sonnet 5.6）
+- テーマ：PR-D（`assembler.py`・`pdf_writer.py`・`cli.py`）監査結果と重大 H1・中 M1 の修正着手
+- 作業識別子：step2-stitcher, audit, pr-d
+- 確認した統合先のコミット：`8650d4e`（`feat/s2-4-overlap` → `feat/s2-5-7-assembler-pdf-cli`）
+- 前提・参照：[user-20261222-s27r9t](#user-20261222-s27r9t)、[docs/architecture.md](../architecture.md)
+- 引継ぎ：重大 H1・中 M1（＋L1 `samefile`）を `w6:p2`（Opus 5.6）で最小修正中。修正後に全テスト・CRLF 正規化・PR-D 作成へ進む。
+
+### [FACT] 監査結果（`/tmp/herdr-work/lca/worklog-AUDIT-PRD-01.md`）
+
+- 判定：**重大 1 / 中 2 / 軽微 9**（リポジトリ変更なし・所要 1 分 33 秒）。注：`assembler.py` は `w6:p4` 自身の実装のため自己レビュー扱い、`pdf_writer.py` / `cli.py` は独立監査。
+- **H1（重大・再現済み）**：`part001.zip -o <prefix>.part002.zip` で自動検出された `part002.zip` が上書きされる（原本不変違反）。
+- **M1（中・再現済み）**：`--report` の親がファイルの場合や `pages_dir/page_0001.webp` がディレクトリの場合、終了コード `2` でも `-o` PDF が残る。
+- **M2（中）**：`dy == 0` 手動指定後に `toIndex` の画像ではなく元 `anchor` の画像で自動推定する点（`[DECISION]` 方針どおりだが仕様書との整理余地あり）。
+- 問題なし確認：PDF 構造（オブジェクト番号・Kids・xref・startxref・`/Length`）、`FlateDecode`＋`Predictor 15` / `DCTDecode`、ページ単位メモリ解放、`FAILED` 時出力、1 枚／0 枚／連続 `FAILED`。
+
+### [OPEN] 監査で見つかった軽微項目（PR-D 非ブロッカー）
+
+- L2：想定外例外が終了コード `1` になり `FAILED` と区別しづらい。
+- L3：`pyproject.toml` に `Pillow>=10.1` の下限指定がない。
+- L4：`toIndex` が欠損の `dy == 0` で `duplicates` が増えず次の `steps` が 1 多い。
+- L5：改ページ分散閾値 `4.0` 等の仕様書反映。
+- L6：再実行成功時に前回の `draft.pdf`/`report.json`/`_seams/` が残る旨の警告。
+- L7：巨大な手動 `dy` での大量白ページ生成上限。
+- L8：極端な `densityDpi` 時の MediaBox 範囲検査。
+- L9：`load_base_roi_rgb` の線形探索を辞書化。
+
+## user-20261222-fixh1m
+
+- 日時：2026-12-22 20:49 +09:00
+- 担当：ユーザー（統括・レビュー・記録：Antigravity / Gemini Neon、修正：Claude Code / Opus 5.6）
+- テーマ：PR-D 監査指摘 H1・M1・L1 の修正完了、全 394 テスト通過、PR-D 作成準備
+- 作業識別子：step2-stitcher, pr-d, fix
+- 確認した統合先のコミット：`8650d4e`（`feat/s2-4-overlap` → `feat/s2-5-7-assembler-pdf-cli`）
+- 前提・参照：[user-20261222-aud2d8](#user-20261222-aud2d8)、[docs/architecture.md](../architecture.md)
+- 引継ぎ：Step 2（`S2-1`〜`S2-7`）全 9 タスク完了。PR-A（#6）・PR-B（#7）・PR-C（#8）・PR-D の 4 本（すべて未マージ）を人間レビューへ引き継ぐ。次は Windows Android Studio 導入および Phase 0（`P0-0`〜`P0-9`・Issue #5）。
+
+### [FACT] H1・M1・L1 修正と全テスト結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-FIX-PRD-H1.md`（所要 1 分 55 秒）。
+- 変更：`stitcher/src/stitcher/cli.py`、`stitcher/src/stitcher/pdf_writer.py`、`stitcher/tests/test_pdf_and_cli.py`（回帰テスト 15 件追加、計 47 件）。
+- **H1 修正**：`session_loader._detect_parts` を再利用し、自動検出パート（および複数指定時の未指定パート）をすべて保護対象へ追加。修正を無効化すると `-o`/`--report` 保護テスト 2 件が失敗することを確認済み。
+- **L1 修正**：入力保護・出力衝突判定に `os.path.samefile` を併用（`/mnt/c` の大文字小文字同一視・ハードリンク防御を確認）。
+- **M1 修正**：出力先途中のファイル衝突の事前拒否、`before_commit` コールバック＋`StreamingPdfWriter.finish()` により確定順を「PDF 一時ファイル完成 → ページ画像衝突検査 → プレビュー → `report.json`（一時＋replace） → ページ画像移動 → PDF 確定」へ変更。
+- 全テスト実行：`.venv/bin/python -m pytest -q` → `394 passed in 34.88s`（終了コード `0`、0 failed / 0 skipped）。
+- 残制約：確定途中の I/O 失敗時はプレビュー／`report.json`／ページ画像の一部や空フォルダが残りうる（PDF 本体は最後に確定するため残らない）。監査 M2・L2〜L9 および PR-A〜C 監査 M-1・L-1〜L-5 は非ブロッカー `[OPEN]` として保持。
+
 ## user-20261222-revpr7
 
 - 日時：2026-12-22 21:31 +09:00

@@ -7,7 +7,8 @@
 ## 進行中の作業
 
 - `step2-stitcher`:
-  - `S2-1` 完了（PR [#6](https://github.com/otaskannoy/line-chat-archiver/pull/6) `feat/s2-1-skeleton`）。
-  - `S2-2`・`S2-3a`・`S2-3b`・`S2-3c` 完了・PR #7 レビュー対応済み（`fb043f1`、292 テスト通過）。
-  - `S2-4` 完了・PR #8 レビュー対応済み（361 テスト通過、範囲外素通り `6.6% → 0.4%`）。続けて PR #9 をリベース・修正予定。[PR #8 対応記録](devlog-0001.md#user-20261222-revpr8)
-- `phase0`: 実機検証（`P0-0`〜`P0-9`）は Android Studio 準備・Step 2 先行完了後に実施予定。[事前確定記録](devlog-0001.md#user-20261221-c8f4j2)
+  - PR-A [#6](https://github.com/otaskannoy/line-chat-archiver/pull/6) `feat/s2-1-skeleton` → `main`（`S2-1`、無修正マージ可）
+  - PR-B [#7](https://github.com/otaskannoy/line-chat-archiver/pull/7) `feat/s2-2-3-loader-and-synthetic` → `feat/s2-1-skeleton`（`fb043f1`、292 テスト通過、レビュー対応済み）
+  - PR-C [#8](https://github.com/otaskannoy/line-chat-archiver/pull/8) `feat/s2-4-overlap` → `feat/s2-2-3-loader-and-synthetic`（`06af8a2`、361 テスト通過、レビュー対応済み）
+  - PR-D [#9](https://github.com/otaskannoy/line-chat-archiver/pull/9) `feat/s2-5-7-assembler-pdf-cli` → `feat/s2-4-overlap`（レビュー対応を進行中）。[PR #8 対応記録](devlog-0001.md#user-20261222-revpr8)
+- `phase0`: Windows Android Studio・SDK・JDK 25・`adb` 導入完了。実機接続後に `P0-0`〜`P0-9`（Issue #5 含む）へ着手可能。[事前確定記録](devlog-0001.md#user-20261221-c8f4j2)
