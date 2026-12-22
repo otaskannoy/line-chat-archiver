@@ -416,3 +416,22 @@
 
 - 更新した 3 文書と本ログ・`handover.md` の UTF-8 / CRLF 統一を確認（混在なし）。
 - `docs/session-format.md` の JSON ブロック 4 件（`session.json`、エクスポートマニフェスト、`adjustments.json`、`report.json`）と JSONL ブロック（7 行）のパース成功、3 文書の相対リンク切れなしを確認。
+
+## user-20261222-s2p1a7
+
+- 日時：2026-12-22 20:12 +09:00
+- 担当：ユーザー（統括・レビュー・Git/PR：Antigravity / Gemini Neon、実装：Claude Code / Opus 5.6）
+- テーマ：`S2-1`（`stitcher/` Python 骨格・設定・共通型・スタブ・smoke テスト）実装と PR-A 作成
+- 作業識別子：step2-stitcher, s2-1
+- 確認した統合先のコミット：`60d13b8`（`main`）
+- 前提・参照：[user-20261221-xqqoia](#user-20261221-xqqoia)、[docs/plan.md](../plan.md)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：`S2-1` 完了・PR-A（`feat/s2-1-skeleton`）作成済み。次は `feat/s2-2-3-loader-and-synthetic` で `S2-3a` → `S2-3b` → `S2-3c` → `S2-2` を Qwen4（`w6:p3`）へ 1 タスクずつ切り出す。
+
+### [FACT] 実装・検証結果
+
+- リポジトリ直下に `.venv`（Python 3.14.4、`numpy 2.5.5`、`Pillow 13.0.0`、`pytest 9.2.0`、`setuptools 84.2.1`）を作成し、`stitcher/` を editable install 済み。
+- `w6:p2`（Claude Code / Opus 5.6）が `stitcher/` 配下に 11 ファイル（`pyproject.toml`, `__init__.py`, `__main__.py`, `config.py`, `models.py`, `cli.py`, スタブ 4 本 `crc_and_path.py`/`adjustments.py`/`session_loader.py`/`synthetic.py`, `tests/test_smoke.py`）を作成。
+- 統括側で再検証：`.venv/bin/python -m pytest -q stitcher/tests/test_smoke.py` → `32 passed in 0.33s`（終了コード `0`）、リポジトリ直下からの `.venv/bin/python -m stitcher --help` 成功（終了コード `0`）。
+- 全 11 ファイル＋更新文書の UTF-8 / 純粋 CRLF を確認。Python 3.11〜3.13 での動作は未確認。
+- `cli.py` の未実装暫定終了コードは `70`（`S2-6` で置換）。`docs/plan.md` 内の Pillow 用途記述の残り（PDF 出力）を修正。
+- `S2-3b` で `parse_adjustments_bytes` を追加し、ZIP 内 `adjustments.json` の `adjustmentsSource` は `<zip名>:adjustments.json` とする方針に整理。
