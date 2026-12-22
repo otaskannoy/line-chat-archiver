@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
@@ -35,16 +35,30 @@ WARNING_NO_MATCH = "no_match"
 WARNING_OUT_OF_RANGE = "out_of_range"  # 探索範囲のすぐ外のほうがよく一致した
 
 
+_DEFAULTS = StitchConfig()
+
+
 @dataclass(frozen=True, slots=True)
 class OverlapThresholds:
-    """正本に数値がない閾値。輝度は 0〜255、スコアは同じ尺度の平均絶対差。"""
+    """信頼度の閾値。既定値と各値の意味は StitchConfig を参照。"""
 
-    min_patch_variance: float = 4.0  # 輝度分散がこの値未満のパッチを単色とみなす
-    high_max_score: float = 5.0  # HIGH と重複判定（高一致）に許すスコアの上限
-    failed_min_score: float = 7.0  # スコアがこの値を超えたら FAILED
-    high_min_margin: float = 0.7  # HIGH に必要な相対マージン (2 位 - 1 位) / 2 位
-    high_min_gap: float = 2.0  # HIGH に必要な絶対マージン 2 位 - 1 位
-    high_min_patches: int = 3  # HIGH に必要な、比較に使えたパッチ数
+    min_patch_variance: float = _DEFAULTS.min_patch_variance
+    coarse_min_patch_variance: float = _DEFAULTS.coarse_min_patch_variance
+    high_max_score: float = _DEFAULTS.high_max_score
+    high_min_margin: float = _DEFAULTS.high_min_margin
+    high_min_gap: float = _DEFAULTS.high_min_gap
+    high_min_patches: int = _DEFAULTS.high_min_patches
+    clear_max_score: float = _DEFAULTS.clear_max_score
+    failed_min_margin: float = _DEFAULTS.failed_min_margin
+    failed_min_gap: float = _DEFAULTS.failed_min_gap
+    failed_min_score: float = _DEFAULTS.failed_min_score
+    rescue_max_score: float = _DEFAULTS.rescue_max_score
+    rescue_min_margin: float = _DEFAULTS.rescue_min_margin
+    rescue_min_gap: float = _DEFAULTS.rescue_min_gap
+
+    @classmethod
+    def from_config(cls, config: StitchConfig) -> OverlapThresholds:
+        return cls(**{field.name: getattr(config, field.name) for field in fields(cls)})
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,7 +178,7 @@ def _informative(var_a: np.ndarray, var_b: np.ndarray, minimum: float) -> np.nda
 
 
 def _score(
-    a: _Level, b: _Level, dy: int, config: StitchConfig, thresholds: OverlapThresholds
+    a: _Level, b: _Level, dy: int, config: StitchConfig, min_patch_variance: float
 ) -> _Score:
     """a の [dy, H) と b の [0, H - dy) を比べた Trimmed Mean SAD。"""
     # b の先頭行は上隣の行がなく縦エッジを計算できないため、重なりの 1 行目は使わない
@@ -179,7 +193,7 @@ def _score(
     usable = _informative(
         _variances(a, tops + dy, bottoms + dy),
         _variances(b, tops, bottoms),
-        thresholds.min_patch_variance,
+        min_patch_variance,
     )
     count = int(usable.sum())
     if count == 0:
@@ -214,7 +228,9 @@ class _PairSearch:
     def _fine_score(self, dy: int) -> _Score:
         if dy not in self._fine:
             a, b, shift = self._ordered(dy)
-            self._fine[dy] = _score(a.fine, b.fine, shift, self._config, self._thresholds)
+            self._fine[dy] = _score(
+                a.fine, b.fine, shift, self._config, self._thresholds.min_patch_variance
+            )
         return self._fine[dy]
 
     def _coarse_score(self, dy: int) -> float:
@@ -223,7 +239,11 @@ class _PairSearch:
             a, b, shift = self._ordered(dy)
             shift, phase = divmod(shift, self._config.coarse_downscale)
             self._coarse[dy] = _score(
-                a.coarse[phase], b.coarse[0], shift, self._config, self._thresholds
+                a.coarse[phase],
+                b.coarse[0],
+                shift,
+                self._config,
+                self._thresholds.coarse_min_patch_variance,
             )
         return self._coarse[dy].value
 
@@ -237,36 +257,39 @@ class _PairSearch:
     def run(self, allowed: frozenset[int]) -> tuple[list[int], float | None]:
         """(スコア順の候補 dy, 1 位から離れた候補の最良スコア) を返す。"""
         exclusion = self._config.second_best_exclusion_px
-        coarse = {
-            dy: score
-            for dy in sorted(allowed)
-            if math.isfinite(score := self._coarse_score(dy))
-        }
+        limit = self._config.coarse_top_candidates
+        rough = {dy: self._coarse_score(dy) for dy in sorted(allowed)}
+        if not any(map(math.isfinite, rough.values())):
+            # 細かい模様は縮小すると消えることがあるため、等倍で全候補を調べる
+            rough = {dy: self._fine_score(dy).value for dy in rough}
+        rough = {dy: score for dy, score in rough.items() if math.isfinite(score)}
         minima = sorted(
             (
                 dy
-                for dy, score in coarse.items()
-                if score <= coarse.get(dy - 1, math.inf) and score <= coarse.get(dy + 1, math.inf)
+                for dy, score in rough.items()
+                if score <= rough.get(dy - 1, math.inf) and score <= rough.get(dy + 1, math.inf)
             ),
-            key=coarse.__getitem__,
+            key=rough.__getitem__,
         )
         refined = {
             dy
-            for center in minima[: self._config.coarse_top_candidates]
+            for center in minima[:limit]
             if (dy := self._refine(center, allowed)) is not None
         }
         if not refined:
             return [], None
-        best = min(refined, key=self._rank)
-        if all(abs(dy - best) <= exclusion for dy in refined):
-            # 上位候補が 1 位の近傍に固まった場合も、離れた位置の 2 位を必ず評価する
-            distant = [dy for dy in coarse if abs(dy - best) > exclusion]
-            if distant:
-                center = min(distant, key=coarse.__getitem__)
-                far = frozenset(dy for dy in allowed if abs(dy - best) > exclusion)
-                if (second := self._refine(center, far)) is not None:
-                    refined.add(second)
-                    best = min(refined, key=self._rank)
+
+        # 2 位を過小に見積もらないよう、1 位から離れた候補も limit 個まで等倍で評価する。
+        # その中に 1 位より良いものがあれば、それを 1 位としてやり直す
+        while True:
+            best = min(refined, key=self._rank)
+            far = frozenset(dy for dy in allowed if abs(dy - best) > exclusion)
+            centers = [dy for dy in minima if dy in far][:limit]
+            if not centers and (distant := far & rough.keys()):
+                centers = [min(distant, key=rough.__getitem__)]
+            refined |= {dy for c in centers if (dy := self._refine(c, far)) is not None}
+            if min(refined, key=self._rank) == best:
+                break
         others = [self._fine[dy].value for dy in refined if abs(dy - best) > exclusion]
         return sorted(refined, key=self._rank), min(others, default=None)
 
@@ -286,7 +309,6 @@ class _PairSearch:
         self, from_index: int, to_index: int, allowed: frozenset[int]
     ) -> TransitionResult:
         ranked, second = self.run(allowed)
-        limits = self._thresholds
         if not ranked:
             return TransitionResult(
                 from_index, to_index, None, "FAILED", None, None, warnings=(WARNING_NO_TEXTURE,)
@@ -294,42 +316,63 @@ class _PairSearch:
         best = ranked[0]
         score = self._fine[best]
         candidates = tuple(CandidateDy(dy, self._fine[dy].value) for dy in ranked)
-        gap = None if second is None else second - score.value
-        margin = None if gap is None else (gap / second if second > 0 else 0.0)
+        gap = 0.0 if second is None else second - score.value
+        margin = gap / second if second else 0.0
 
-        warnings = []
-        if score.value > limits.high_max_score:
-            warnings.append(WARNING_HIGH_SCORE)
-        if (
-            gap is None
-            or margin is None
-            or margin < limits.high_min_margin
-            or gap < limits.high_min_gap
-        ):
-            warnings.append(WARNING_LOW_MARGIN)
-        if score.patches < limits.high_min_patches:
-            warnings.append(WARNING_FEW_PATCHES)
-
-        confidence: Confidence = "LOW" if warnings else "HIGH"
+        confidence, warnings = _classify(score, margin, gap, self._thresholds)
         dy: int | None = best
-        if score.value > limits.failed_min_score:
-            confidence, dy, warnings = "FAILED", None, [WARNING_NO_MATCH]
+        if confidence == "FAILED":
+            dy = None
         elif self._is_clamped(best, allowed):
-            confidence, dy, warnings = "FAILED", None, [WARNING_OUT_OF_RANGE]
+            confidence, dy, warnings = "FAILED", None, (WARNING_OUT_OF_RANGE,)
         elif confidence == "HIGH" and best <= self._config.duplicate_dy_tolerance_px:
-            dy, warnings = 0, [WARNING_DUPLICATE]
+            dy, warnings = 0, (WARNING_DUPLICATE,)
         elif best < 0:
-            confidence, dy, warnings = "FAILED", None, [WARNING_OUT_OF_RANGE]
+            confidence, dy, warnings = "FAILED", None, (WARNING_OUT_OF_RANGE,)
         return TransitionResult(
-            from_index, to_index, dy, confidence, score.value, margin, candidates,
-            warnings=tuple(warnings),
+            from_index, to_index, dy, confidence, score.value,
+            None if second is None else margin, candidates, warnings=warnings,
         )  # fmt: skip
 
 
+def _classify(
+    score: _Score, margin: float, gap: float, limits: OverlapThresholds
+) -> tuple[Confidence, tuple[str, ...]]:
+    """スコアとマージンから、信頼度と警告を決める（dy の範囲は考慮しない）。"""
+    enough_patches = score.patches >= limits.high_min_patches
+    if score.value > limits.failed_min_score:
+        # 大きな動くスタンプ等で棄却しきれない差が残っても、位置がはっきり決まるなら LOW で救済する
+        rescued = (
+            score.value <= limits.rescue_max_score
+            and margin >= limits.rescue_min_margin
+            and gap >= limits.rescue_min_gap
+            and enough_patches
+        )
+        return ("LOW", (WARNING_HIGH_SCORE,)) if rescued else ("FAILED", (WARNING_NO_MATCH,))
+    if score.value > limits.clear_max_score and (
+        margin < limits.failed_min_margin or gap < limits.failed_min_gap or not enough_patches
+    ):
+        # 一致が不完全なうえ、他の位置と差がないか根拠のパッチが少ない場合、
+        # 真の dy は探索範囲の外か、模様のない重なりにある可能性が高い
+        return "FAILED", (WARNING_NO_MATCH, WARNING_LOW_MARGIN)
+
+    warnings = []
+    if score.value > limits.high_max_score:
+        warnings.append(WARNING_HIGH_SCORE)
+    if margin < limits.high_min_margin or gap < limits.high_min_gap:
+        warnings.append(WARNING_LOW_MARGIN)
+    if not enough_patches:
+        warnings.append(WARNING_FEW_PATCHES)
+    return ("LOW" if warnings else "HIGH"), tuple(warnings)
+
+
 def _allowed_dys(
-    ranges: Iterable[tuple[int, int]], height: int, config: StitchConfig
+    ranges: Iterable[tuple[int, int]], height: int, steps: int, config: StitchConfig
 ) -> frozenset[int]:
     limit = min(height - 1, math.floor(height * config.max_dy_roi_ratio))
+    if steps >= 2:
+        # 欠損や飛ばしをまたぐ移動は正常でも大きいため、最小の重なりが残る範囲まで広げる
+        limit = max(limit, height - config.min_skip_overlap_px)
     # 重複とみなす範囲は 0 の両側なので、許容値の分だけ負の dy も調べる
     lowest = -config.duplicate_dy_tolerance_px
     return frozenset(
@@ -350,7 +393,7 @@ def estimate_features_overlap(
 ) -> TransitionResult:
     """抽出済みの特徴量どうしの dy を推定する。引数の意味は estimate_pair_overlap と同じ。"""
     config = config if config is not None else StitchConfig()
-    thresholds = thresholds if thresholds is not None else OverlapThresholds()
+    thresholds = thresholds if thresholds is not None else OverlapThresholds.from_config(config)
     if planned_dy <= 0 or steps < 1:
         raise ValueError("planned_dy と steps は 1 以上にしてください")
     expected, height = planned_dy * steps, a.fine.height
@@ -363,6 +406,7 @@ def estimate_features_overlap(
             (-config.duplicate_dy_tolerance_px, config.bottom_check_max_dy_px),
         ],
         height,
+        steps,
         config,
     )
     search = _PairSearch(a, b, config, thresholds)
@@ -372,6 +416,7 @@ def estimate_features_overlap(
     fallback = _allowed_dys(
         [(-config.duplicate_dy_tolerance_px, math.floor(expected * config.fallback_max_ratio))],
         height,
+        steps,
         config,
     )
     return search.evaluate(from_index, to_index, fallback)
@@ -394,8 +439,9 @@ def estimate_pair_overlap(
     """RGB 画像 2 枚の dy を推定する。
 
     steps は a から b までのスクロール回数で、探索窓を planned_dy * steps に合わせる。
-    FAILED のとき dy は None（候補は candidates に残り、-2〜-1 を含むことがある）。重複フレームは dy=0、HIGH、
-    warnings=(WARNING_DUPLICATE,) で返す。
+    2 以上なら、dy の上限も最小の重なり（min_skip_overlap_px）が残る範囲まで広げる。
+    FAILED のとき dy は None（候補は candidates に残り、-2〜-1 を含むことがある）。
+    重複フレームは dy=0、HIGH、warnings=(WARNING_DUPLICATE,) で返す。
     """
     return estimate_features_overlap(
         extract_features(img_a, rect_a, base_roi, config),
@@ -437,28 +483,30 @@ def estimate_session_transitions(
             )
         return cache[frame.index]
 
-    def match(a: FrameRecord, b: FrameRecord, duplicates: int) -> TransitionResult:
+    def match(a: FrameRecord, b: FrameRecord, same_screen: int) -> TransitionResult:
         return estimate_features_overlap(
             features(a),
             features(b),
             meta.scroll.planned_dy,
             from_index=a.index,
             to_index=b.index,
-            # 欠損フレームの分は進んでいるが、重複フレームの分は進んでいない
-            steps=max(1, b.index - a.index - duplicates),
+            steps=b.index - same_screen,
             config=config,
             thresholds=thresholds,
         )
 
     results: list[TransitionResult] = []
-    anchor, position, duplicates = 0, 1, 0  # duplicates は anchor 以降に破棄した重複の数
+    anchor, position = 0, 1
+    # anchor と同じ画面だった最後のフレームの index。スクロール回数はここから数える。
+    # 途中の欠損・飛ばしたフレームの分は進んでいるが、重複までの分は進んでいないため
+    same_screen = frames[0].index if frames else 0
     while position < len(frames):
         for index in cache.keys() - {frames[anchor].index, frames[position].index}:
             del cache[index]
         target = position
-        result = match(frames[anchor], frames[target], duplicates)
+        result = match(frames[anchor], frames[target], same_screen)
         if result.confidence != "HIGH" and position + 1 < len(frames):
-            skipping = match(frames[anchor], frames[position + 1], duplicates)
+            skipping = match(frames[anchor], frames[position + 1], same_screen)
             # LOW のフレームを飛ばした先が anchor と同じ画面なら、進んだ分が失われるため採用しない
             loses_progress = (
                 result.confidence == "LOW" and WARNING_DUPLICATE in skipping.warnings
@@ -470,9 +518,8 @@ def estimate_session_transitions(
                     skipping, warnings=(*skipping.warnings, WARNING_RECOVERED, skipped)
                 )
         results.append(result)
-        if WARNING_DUPLICATE in result.warnings:
-            duplicates += 1
-        else:
-            anchor, duplicates = target, 0
+        if WARNING_DUPLICATE not in result.warnings:
+            anchor = target
+        same_screen = frames[target].index
         position = target + 1
     return results

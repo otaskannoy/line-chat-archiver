@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from stitcher import overlap
+from stitcher.config import StitchConfig
 from stitcher.models import (
     DeviceInfo,
     FrameRecord,
@@ -21,7 +22,9 @@ from stitcher.models import (
 from stitcher.overlap import (
     WARNING_DUPLICATE,
     WARNING_NO_TEXTURE,
+    WARNING_HIGH_SCORE,
     WARNING_RECOVERED,
+    OverlapThresholds,
     estimate_pair_overlap,
     estimate_session_transitions,
 )
@@ -279,3 +282,104 @@ def test_duplicates_do_not_count_as_scroll_steps(monkeypatch: pytest.MonkeyPatch
 def test_empty_and_single_frame(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _run_with_fake_matches(monkeypatch, 0, {})[0] == []
     assert _run_with_fake_matches(monkeypatch, 1, {})[0] == []
+
+
+def test_skipped_frame_before_duplicate_does_not_add_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1 を飛ばした先の 2 が 0 と同じ画面なら、3 は 0 から 1 スクロール先にある
+    results, calls = _run_with_fake_matches(
+        monkeypatch,
+        4,
+        {
+            (0, 1): (None, "FAILED"),
+            (0, 2): (0, "HIGH", WARNING_DUPLICATE),
+            (0, 3): (4, "HIGH"),
+        },
+    )
+    assert [(r.from_index, r.to_index) for r in results] == [(0, 2), (0, 3)]
+    assert calls == [(0, 1, 1), (0, 2, 2), (0, 3, 1)]
+
+
+# 吹き出しがまばらな画面。以前は範囲内の誤った dy が LOW または HIGH で採用されていた
+@pytest.mark.parametrize(
+    ("seed", "dy"), [(401, 330), (402, 330), (404, 260), (409, 250), (413, 247), (410, -40)]
+)
+def test_out_of_range_move_with_sparse_content_fails(tmp_path: Path, seed: int, dy: int) -> None:
+    content = ("bubbles", "solid", "solid")
+    spec = replace(SPEC, seed=seed, frame_count=2, dys=(dy,), content=content)
+    (result,) = _Session(tmp_path, spec).estimate()
+    assert (result.dy, result.confidence) == (None, "FAILED")
+
+
+@pytest.mark.parametrize("seed", [402, 403, 405, 410])
+def test_few_patches_never_give_wrong_dy(tmp_path: Path, seed: int) -> None:
+    # 欠損をまたぐ照合で、わずかなパッチだけが偶然一致した位置を採用しない
+    spec = replace(
+        SPEC, seed=seed, frame_count=3, dys=(91, 91), missing_indices=frozenset({1}),
+        content=("bubbles", "solid", "solid"),
+    )  # fmt: skip
+    (result,) = _Session(tmp_path, spec).estimate()
+    assert result.dy in (None, 182)
+
+
+def test_bridge_uses_minimum_overlap_as_limit(tmp_path: Path) -> None:
+    # 合計 1700px は高さの 85%（1615px）を超えるが、重なりが 200px 残る
+    spec = replace(
+        SPEC, height_px=2020, base_roi=Rect(0, 60, 270, 1960), capture_roi=Rect(0, 30, 270, 1975),
+        planned_dy=722, frame_count=3, dys=(850, 850), missing_indices=frozenset({1}),
+    )  # fmt: skip
+    session = _Session(tmp_path, spec)
+    assert _links(session.estimate()) == [(0, 2, 1700, "HIGH")]
+
+    images = [session.load(0), session.load(2)]
+    rects = [frame.crop_rect for frame in session.frames]
+    single = estimate_pair_overlap(images[0], rects[0], images[1], rects[1], spec.base_roi, 1700)
+    assert single.confidence == "FAILED"  # 1 スクロールの上限は変わらない
+
+
+def _with_large_sticker(session: _Session, dy: int) -> list[np.ndarray]:
+    """両フレームの同じ内容の位置に、絵柄だけが変わる 160x240px のスタンプを重ねる。"""
+    images = []
+    for index, top in enumerate((120 + dy, 120)):
+        image = session.load(index).copy()
+        colors = np.random.default_rng(index).integers(0, 256, (8, 8, 3), np.uint8)
+        sticker = colors.repeat(30, axis=0).repeat(20, axis=1)
+        height = min(240, 540 - top)
+        image[top : top + height, 20:180] = sticker[:height]
+        images.append(image)
+    return images
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_large_animated_sticker_is_rescued_as_low(tmp_path: Path, seed: int) -> None:
+    spec = replace(SPEC, seed=seed, frame_count=2, content=("bubbles",))
+    images = _with_large_sticker(_Session(tmp_path, spec), 182)
+    rect = Rect(0, 0, 270, 600)
+    result = estimate_pair_overlap(images[0], rect, images[1], rect, SPEC.base_roi, 182)
+    assert result.candidates[0].dy == 182
+    assert result.score > StitchConfig().failed_min_score
+    assert (result.dy, result.confidence) == (182, "LOW")
+    assert WARNING_HIGH_SCORE in result.warnings
+
+
+def test_texture_lost_by_downscaling_is_found_at_full_size() -> None:
+    # 横 2px の平均が常に同じになる模様。1/2 縮小では完全な単色に見える
+    rng = np.random.default_rng(0)
+    amplitude = rng.integers(-60, 61, (600 + 182, 135)).repeat(2, axis=1)
+    amplitude[:, 1::2] *= -1
+    page = (128 + amplitude).astype(np.uint8)[:, :, None].repeat(3, axis=2)
+    rect = Rect(0, 0, 270, 600)
+    result = estimate_pair_overlap(page[:600], rect, page[182:], rect, SPEC.base_roi, 182)
+    assert (result.dy, result.confidence, result.score) == (182, "HIGH", 0.0)
+
+
+def test_thresholds_come_from_config(tmp_path: Path) -> None:
+    assert OverlapThresholds() == OverlapThresholds.from_config(StitchConfig())
+    session = _Session(tmp_path, replace(SPEC, frame_count=2))
+    strict = StitchConfig(high_min_patches=1000)
+    run = estimate_session_transitions
+    (from_config,) = run(session.meta, session.frames, session.load, config=strict)
+    assert from_config.confidence != "HIGH"
+    (explicit,) = run(
+        session.meta, session.frames, session.load, config=strict, thresholds=OverlapThresholds()
+    )
+    assert explicit.confidence == "HIGH"
