@@ -8,6 +8,7 @@ import re
 import pytest
 
 from stitcher.adjustments import load_adjustments, parse_adjustments_bytes
+from stitcher.config import StitchConfig
 from stitcher.models import AdjustmentOverride, ValidationError
 
 VALID = frozenset(range(30))
@@ -234,3 +235,30 @@ def test_load_error_includes_path(tmp_path):
     path.write_bytes(b"{")
     with pytest.raises(ValidationError, match=re.escape(str(path))):
         load_adjustments(path, VALID, HEIGHT)
+
+
+# --- formatVersion の指定 ---
+
+
+def test_format_version_argument(tmp_path):
+    data = encode(document(entry(1, 2), formatVersion="9.9"))
+    path = tmp_path / "adjustments.json"
+    path.write_bytes(data)
+
+    for result in (
+        parse_adjustments_bytes(data, VALID, HEIGHT, format_version="9.9"),
+        load_adjustments(path, VALID, HEIGHT, format_version="9.9"),
+    ):
+        assert pairs(result[0]) == [(1, 2)]
+    with pytest.raises(ValidationError, match="formatVersion"):
+        parse_adjustments_bytes(data, VALID, HEIGHT)
+    with pytest.raises(ValidationError, match="9.9"):
+        load_adjustments(path, VALID, HEIGHT)
+
+
+def test_default_format_version_comes_from_config(monkeypatch):
+    monkeypatch.setattr(
+        "stitcher.adjustments.StitchConfig", lambda: StitchConfig(format_version="9.9")
+    )
+    data = encode(document(formatVersion="9.9"))
+    assert parse_adjustments_bytes(data, VALID, HEIGHT) == ([], [])

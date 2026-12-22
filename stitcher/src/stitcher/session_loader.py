@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
 import zipfile
@@ -14,6 +15,7 @@ from stitcher.adjustments import load_adjustments, parse_adjustments_bytes
 from stitcher.config import StitchConfig
 from stitcher.crc_and_path import (
     compute_crc32_bytes,
+    compute_crc32_file,
     ensure_not_symlink,
     validate_frame_path,
 )
@@ -102,12 +104,15 @@ def load_session(
             return _load_folder(paths[0], config, adjustments_override_path)
 
     for path in paths:
+        ensure_not_symlink(path)
         if not (path.is_file() and path.suffix.lower() == ".zip"):
             raise ValidationError(
                 f"{path}: セッションフォルダ 1 つか、ZIP ファイルを指定してください"
             )
     if len(paths) == 1:
         paths = _detect_parts(paths[0])
+        for path in paths:
+            ensure_not_symlink(path)
     return _load_zips(paths, config, adjustments_override_path)
 
 
@@ -118,12 +123,14 @@ def _load_folder(
     session_dir: Path, config: StitchConfig, override_path: Path | None
 ) -> LoadedSession:
     session_path = session_dir / "session.json"
-    meta = _parse_session(_read_session_file(session_path), str(session_path), config)
+    meta = _parse_session(
+        _read_session_file(session_path, config), str(session_path), config
+    )
 
     capture_path = session_dir / "capture.jsonl"
     warnings: list[str] = []
     frames, events = _parse_capture(
-        _read_session_file(capture_path), str(capture_path), meta, warnings
+        _read_session_file(capture_path, config), str(capture_path), meta, warnings
     )
 
     manifests: list[ExportManifest] = []
@@ -140,27 +147,32 @@ def _load_folder(
         ensure_not_symlink(frames_dir)
         path = session_dir / record.file
         ensure_not_symlink(path)
-        return path.read_bytes()
+        return _read_limited(path, config)
 
     missing: set[int] = set()
     for record in frames:
         path = session_dir / record.file
         ensure_not_symlink(path)
         # サイズが違うファイルは読まずに欠損扱いにする
-        if not path.is_file() or path.stat().st_size != record.byte_size:
+        size = path.stat().st_size if path.is_file() else None
+        if size is not None:
+            _check_file_size(path, size, config)
+        if size != record.byte_size:
             _mark_missing(record, "画像がないかサイズが一致しません", missing, warnings)
-        elif compute_crc32_bytes(frame_reader(record)) != record.crc32:
+        elif compute_crc32_file(path) != record.crc32:
             _mark_missing(record, "CRC-32 が一致しません", missing, warnings)
 
     adjustments: list[AdjustmentOverride] = []
     source: str | None = None
     if override_path is not None:
-        adjustments, source = _load_override(override_path, frames, meta, warnings)
+        adjustments, source = _load_override(override_path, frames, meta, config, warnings)
     else:
         path = session_dir / "adjustments.json"
         ensure_not_symlink(path)
         if path.exists():
-            adjustments, source = _load_override(path, frames, meta, warnings)
+            if path.is_file():
+                _check_file_size(path, path.stat().st_size, config)
+            adjustments, source = _load_override(path, frames, meta, config, warnings)
 
     return LoadedSession(
         meta=meta,
@@ -175,10 +187,24 @@ def _load_folder(
     )
 
 
-def _read_session_file(path: Path) -> bytes:
+def _check_file_size(path: Path, size: int, config: StitchConfig) -> None:
+    if size > config.max_zip_entry_bytes:
+        raise SecurityViolationError(f"{path}: ファイルがサイズ上限を超えています")
+
+
+def _read_limited(path: Path, config: StitchConfig) -> bytes:
+    """サイズ上限を超えるファイルは、全体を読み込まずに拒否する。"""
+    with path.open("rb") as stream:
+        _check_file_size(path, os.fstat(stream.fileno()).st_size, config)
+        data = stream.read(config.max_zip_entry_bytes + 1)
+    _check_file_size(path, len(data), config)
+    return data
+
+
+def _read_session_file(path: Path, config: StitchConfig) -> bytes:
     ensure_not_symlink(path)
     try:
-        return path.read_bytes()
+        return _read_limited(path, config)
     except OSError as exc:
         raise ValidationError(f"{path}: 読み込めません: {exc}") from exc
 
@@ -193,7 +219,9 @@ def _load_folder_manifests(
         if not _MANIFEST_NAME.fullmatch(path.name):
             warnings.append(f"{path}: マニフェストではないため無視しました")
             continue
-        manifests.append(_parse_manifest(_read_session_file(path), str(path), config))
+        manifest = _parse_manifest(_read_session_file(path, config), str(path), config)
+        _check_manifest_name(path.name, manifest, str(path))
+        manifests.append(manifest)
     return manifests
 
 
@@ -207,7 +235,10 @@ def _detect_parts(path: Path) -> list[Path]:
         return [path]
     pattern = re.compile(re.escape(match[1]) + r"\.part[0-9]{3}\.zip")
     return sorted(
-        p for p in path.parent.iterdir() if pattern.fullmatch(p.name) and p.is_file()
+        p
+        for p in path.parent.iterdir()
+        # 壊れたリンクのパートも除外せず、呼び出し側で拒否する
+        if pattern.fullmatch(p.name) and (p.is_file() or p.is_symlink())
     )
 
 
@@ -255,6 +286,7 @@ def _read_zips(
         manifest = _parse_manifest(
             _read_entry(archive, infos[names[0]], where, config), where, config
         )
+        _check_manifest_name(names[0].removeprefix("export/"), manifest, where)
         manifests.append(manifest)
 
         for name, info in infos.items():
@@ -262,8 +294,13 @@ def _read_zips(
                 continue
             if name in entries:
                 raise ValidationError(f"{path}: {name} が複数のパートに含まれています")
+            if name in ("session.json", "capture.jsonl") and manifest.part_number != 1:
+                raise ValidationError(f"{path}: {name} は partNumber 1 のパートに必要です")
             if name.startswith("frames/"):
-                index = int(name.removeprefix("frames/").split(".")[0])
+                try:
+                    index = int(name.removeprefix("frames/").split(".")[0])
+                except ValueError as exc:  # 桁数が int の上限を超える場合
+                    raise ValidationError(f"{path}: フレーム番号が大きすぎます") from exc
                 if index not in manifest.frame_index_range:
                     raise ValidationError(
                         f"{path}: {name} がパートの frameIndexRange の範囲外です"
@@ -296,7 +333,7 @@ def _read_zips(
     adjustments: list[AdjustmentOverride] = []
     source: str | None = None
     if override_path is not None:
-        adjustments, source = _load_override(override_path, frames, meta, warnings)
+        adjustments, source = _load_override(override_path, frames, meta, config, warnings)
     elif "adjustments.json" in entries:
         source = f"{entries['adjustments.json'][2].name}:adjustments.json"
         adjustments, adjustment_warnings = parse_adjustments_bytes(
@@ -304,6 +341,7 @@ def _read_zips(
             frozenset(f.index for f in frames),
             meta.base_roi.height,
             source=source,
+            format_version=config.format_version,
         )
         warnings.extend(adjustment_warnings)
 
@@ -358,15 +396,17 @@ def _check_entries(
     total = 0
     for info in infos:
         name = info.orig_filename
+        total += info.file_size
+        if max(info.file_size, info.compress_size) > config.max_zip_entry_bytes:
+            raise SecurityViolationError(f"{path}: エントリがサイズ上限を超えています: {name!r}")
+        if name in _IGNORED_DIRECTORIES:
+            continue  # 読まないため、圧縮方式は問わない
         if info.compress_type != zipfile.ZIP_STORED:
             raise SecurityViolationError(f"{path}: 無圧縮（STORE）ではありません: {name!r}")
         if info.flag_bits & 0x1:
             raise ValidationError(f"{path}: 暗号化されたエントリです: {name!r}")
-        if max(info.file_size, info.compress_size) > config.max_zip_entry_bytes:
-            raise SecurityViolationError(f"{path}: エントリがサイズ上限を超えています: {name!r}")
         if info.file_size != info.compress_size:
             raise SecurityViolationError(f"{path}: ヘッダのサイズが矛盾しています: {name!r}")
-        total += info.file_size
     if total > config.max_zip_total_bytes:
         raise SecurityViolationError(f"{path}: 展開後の合計がサイズ上限を超えています")
     return files
@@ -379,7 +419,14 @@ def _read_entry(
     try:
         with archive.open(info) as stream:
             data = stream.read(limit + 1)
-    except (zipfile.BadZipFile, EOFError, OSError) as exc:
+    except (
+        zipfile.BadZipFile,
+        EOFError,
+        OSError,
+        NotImplementedError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
         raise ValidationError(f"{where}: ZIP エントリが壊れています: {exc}") from exc
     if len(data) > limit:
         raise SecurityViolationError(f"{where}: 実サイズがヘッダの値か上限を超えています")
@@ -402,16 +449,26 @@ def _load_override(
     path: Path,
     frames: tuple[FrameRecord, ...],
     meta: SessionMeta,
+    config: StitchConfig,
     warnings: list[str],
 ) -> tuple[list[AdjustmentOverride], str]:
     try:
         overrides, adjustment_warnings = load_adjustments(
-            path, frozenset(f.index for f in frames), meta.base_roi.height
+            path,
+            frozenset(f.index for f in frames),
+            meta.base_roi.height,
+            format_version=config.format_version,
         )
     except OSError as exc:
         raise ValidationError(f"{path}: 読み込めません: {exc}") from exc
     warnings.extend(adjustment_warnings)
     return overrides, str(path)
+
+
+def _check_manifest_name(name: str, manifest: ExportManifest, where: str) -> None:
+    expected = f"part{manifest.part_number:03d}.json"
+    if name != expected:
+        raise ValidationError(f"{where}: ファイル名が partNumber と一致しません（{expected}）")
 
 
 def _check_manifests(
@@ -505,6 +562,16 @@ def _rect(obj: dict[str, Any], key: str, where: str, device: DeviceInfo) -> Rect
     return rect
 
 
+def _check_contains(outer: Rect, inner: Rect, where: str) -> None:
+    if not (
+        outer.left <= inner.left
+        and outer.top <= inner.top
+        and inner.right <= outer.right
+        and inner.bottom <= outer.bottom
+    ):
+        raise ValidationError(f"{where} が baseRoi を含んでいません: {outer}")
+
+
 def _parse_manifest(data: bytes, where: str, config: StitchConfig) -> ExportManifest:
     obj = _load_object(data, where)
     format_version = _choice(obj, "formatVersion", where, (config.format_version,))
@@ -531,25 +598,35 @@ def _parse_session(data: bytes, where: str, config: StitchConfig) -> SessionMeta
         height_px=_int(device_obj, "heightPx", where, 1),
         density_dpi=_int(device_obj, "densityDpi", where, 1),
     )
-    scroll = _object(obj, "scroll", where)
+    scroll_obj = _object(obj, "scroll", where)
+    base_roi = _rect(obj, "baseRoi", where, device)
+    capture_roi = _rect(obj, "captureRoi", where, device)
+    _check_contains(capture_roi, base_roi, f"{where}: captureRoi")
+    scroll = ScrollConfig(
+        start_x=_int(scroll_obj, "startX", where, 0),
+        start_y=_int(scroll_obj, "startY", where, 0),
+        end_x=_int(scroll_obj, "endX", where, 0),
+        end_y=_int(scroll_obj, "endY", where, 0),
+        drag_duration_ms=_int(scroll_obj, "dragDurationMs", where, 0),
+        hold_duration_ms=_int(scroll_obj, "holdDurationMs", where, 0),
+        settle_wait_ms=_int(scroll_obj, "settleWaitMs", where, 0),
+        planned_dy=_int(scroll_obj, "plannedDy", where, 1),
+    )
+    if max(scroll.start_x, scroll.end_x) > device.width_px:
+        raise ValidationError(f"{where}: scroll の X 座標が画面外です")
+    if max(scroll.start_y, scroll.end_y) > device.height_px:
+        raise ValidationError(f"{where}: scroll の Y 座標が画面外です")
+    if scroll.planned_dy > base_roi.height:
+        raise ValidationError(f"{where}: plannedDy は baseRoi の高さ以下にしてください")
     return SessionMeta(
         format_version=format_version,
         session_id=_str(obj, "sessionId", where),
         created_at=_str(obj, "createdAt", where),
         direction=_choice(obj, "direction", where, ("down",)),
         device=device,
-        base_roi=_rect(obj, "baseRoi", where, device),
-        capture_roi=_rect(obj, "captureRoi", where, device),
-        scroll=ScrollConfig(
-            start_x=_int(scroll, "startX", where),
-            start_y=_int(scroll, "startY", where),
-            end_x=_int(scroll, "endX", where),
-            end_y=_int(scroll, "endY", where),
-            drag_duration_ms=_int(scroll, "dragDurationMs", where),
-            hold_duration_ms=_int(scroll, "holdDurationMs", where),
-            settle_wait_ms=_int(scroll, "settleWaitMs", where),
-            planned_dy=_int(scroll, "plannedDy", where, 1),
-        ),
+        base_roi=base_roi,
+        capture_roi=capture_roi,
+        scroll=scroll,
         image_format=_choice(obj, "imageFormat", where, tuple(IMAGE_FORMAT_EXTENSIONS)),
     )
 
@@ -591,6 +668,8 @@ def _parse_frame(row: dict[str, Any], where: str, meta: SessionMeta) -> FrameRec
     crc32 = _str(row, "crc32", where)
     if not _CRC32.fullmatch(crc32):
         raise ValidationError(f"{where}: crc32 は 8 桁の小文字 16 進にしてください: {crc32!r}")
+    crop_rect = _rect(row, "cropRect", where, meta.device)
+    _check_contains(crop_rect, meta.base_roi, f"{where}: cropRect")
     return FrameRecord(
         index=index,
         file=file,
@@ -599,7 +678,7 @@ def _parse_frame(row: dict[str, Any], where: str, meta: SessionMeta) -> FrameRec
         captured_at=_str(row, "capturedAt", where),
         status=_choice(row, "status", where, ("ok", "retry_ok")),
         image_type=_choice(row, "imageType", where, ("full", "captureRoi")),
-        crop_rect=_rect(row, "cropRect", where, meta.device),
+        crop_rect=crop_rect,
     )
 
 

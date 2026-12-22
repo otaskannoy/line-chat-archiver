@@ -332,6 +332,7 @@ def generate_synthetic_session(output_dir: Path, spec: SyntheticSpec) -> Path:
 
 def _write_stored(archive: zipfile.ZipFile, name: str, data: bytes) -> None:
     info = zipfile.ZipInfo(name)  # 日時は固定値（1980-01-01）になり、出力が決定的になる
+    info.create_system = 3  # Unix。external_attr を権限ビットとして解釈させ、OS による差をなくす
     info.external_attr = 0o100644 << 16
     archive.writestr(info, data, zipfile.ZIP_STORED)
 
@@ -342,12 +343,14 @@ def export_session_to_zips(
     *,
     export_id: str = "20261221T204600-synthetic",
     config: StitchConfig | None = None,
+    include_adjustments: bool = False,
 ) -> list[Path]:
     """セッションを STORE 形式の ZIP へ書き出し、パート順のパスを返す。
 
     最大 index + 1 が config.frames_per_part 以下なら <session_id>.zip、超えるなら
     <session_id>.part001.zip からの連番にする。全パートに export/partNNN.json を入れ、
-    session.json と capture.jsonl は先頭パートにだけ入れる（adjustments.json は入れない）。
+    session.json と capture.jsonl は先頭パートにだけ入れる。include_adjustments が True で
+    session_dir に adjustments.json があれば、それも先頭パートに入れる。
     画像がないフレームは飛ばすが、frameIndexRange には含める。
     exportedAt は最後のフレームの capturedAt とする。同名の ZIP があれば FileExistsError、
     フレームが 1 つもなければ ValueError。
@@ -390,6 +393,9 @@ def export_session_to_zips(
             if number == 1:
                 _write_stored(archive, "session.json", session_bytes)
                 _write_stored(archive, "capture.jsonl", capture_bytes)
+                adjustments = session_dir / "adjustments.json"
+                if include_adjustments and adjustments.exists():
+                    _write_stored(archive, "adjustments.json", adjustments.read_bytes())
             manifest_bytes = _json_text(manifest).encode("utf-8")
             _write_stored(archive, f"export/part{number:03d}.json", manifest_bytes)
             for frame in frames:

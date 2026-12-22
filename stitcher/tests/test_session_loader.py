@@ -522,3 +522,177 @@ def test_zip_adjustments_and_override(single_zip, tmp_path):
 def test_override_not_found(session, tmp_path):
     with pytest.raises(ValidationError):
         load_session([session], adjustments_override_path=tmp_path / "none.json")
+
+
+# --- PR #7 レビュー指摘の回帰 ---
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda v: v["captureRoi"].update(top=61),  # baseRoi を含まない
+        lambda v: v["captureRoi"].update(bottom=539),
+        lambda v: v["captureRoi"].update(left=1),
+        lambda v: v["captureRoi"].update(right=269),
+        lambda v: v["scroll"].update(plannedDy=481),
+        lambda v: v["scroll"].update(dragDurationMs=-1),
+        lambda v: v["scroll"].update(holdDurationMs=-1),
+        lambda v: v["scroll"].update(settleWaitMs=-1),
+        lambda v: v["scroll"].update(startX=-1),
+        lambda v: v["scroll"].update(endX=271),
+        lambda v: v["scroll"].update(startY=601),
+        lambda v: v["scroll"].update(endY=-1),
+    ],
+)
+def test_session_value_ranges(session, mutate):
+    edit_json(session / "session.json", mutate)
+    with pytest.raises(ValidationError):
+        load_session([session])
+
+
+def test_session_range_boundaries(session):
+    edit_json(
+        session / "session.json",
+        lambda v: v["scroll"].update(
+            plannedDy=480, startX=0, endX=270, startY=0, endY=600, settleWaitMs=0
+        ),
+    )
+    load_session([session]).close()
+
+
+@pytest.mark.parametrize("changes", [{"top": 61}, {"bottom": 539}, {"left": 1}, {"right": 269}])
+def test_crop_rect_must_contain_base_roi(session, changes):
+    lines = capture_lines(session)
+    row = json.loads(lines[1])
+    row["cropRect"].update(changes)
+    write_lines(session, [lines[0], json.dumps(row).encode(), *lines[2:]])
+    with pytest.raises(ValidationError, match="baseRoi"):
+        load_session([session])
+
+
+@pytest.mark.parametrize(
+    "name", ["session.json", "capture.jsonl", "frames/00000.webp", "adjustments.json"]
+)
+def test_folder_size_limit(session, name):
+    (session / "adjustments.json").write_bytes(adjustments(100))
+    limit = max(p.stat().st_size for p in session.rglob("*") if p.is_file())
+    path = session / name
+    data = path.read_bytes()
+    path.write_bytes(data + b" " * (limit + 1 - len(data)))
+    with pytest.raises(SecurityViolationError):
+        load_session([session], config=StitchConfig(max_zip_entry_bytes=limit))
+
+
+def test_folder_manifest_size_limit(single_zip, tmp_path):
+    out = tmp_path / "out"
+    with zipfile.ZipFile(single_zip) as archive:
+        archive.extractall(out)
+    manifest = out / "export/part001.json"
+    manifest.write_bytes(manifest.read_bytes() + b" " * 100_000)
+    with pytest.raises(SecurityViolationError):
+        load_session([out], config=StitchConfig(max_zip_entry_bytes=50_000))
+
+
+def test_frame_reader_checks_size(session):
+    config = StitchConfig(max_zip_entry_bytes=100_000)
+    with load_session([session], config=config) as loaded:
+        (session / "frames/00000.webp").write_bytes(bytes(100_001))
+        with pytest.raises(SecurityViolationError):
+            loaded.read_frame_bytes(0)
+
+
+@pytest.mark.parametrize("linked", [0, 1])
+@pytest.mark.parametrize("how", ["first", "all"])
+def test_symlinked_zip_part(parts, tmp_path, linked, how):
+    moved = tmp_path / "moved.zip"
+    parts[linked].rename(moved)
+    parts[linked].symlink_to(moved)
+    with pytest.raises(SecurityViolationError):
+        load_session([parts[0]] if how == "first" else parts)
+
+
+@pytest.mark.parametrize("how", ["first", "all"])
+def test_broken_symlinked_zip_part(parts, tmp_path, how):
+    parts[2].unlink()
+    parts[2].symlink_to(tmp_path / "nowhere")
+    with pytest.raises(SecurityViolationError):
+        load_session([parts[0]] if how == "first" else parts)
+
+
+def rename_entries(path, mapping):
+    write_zip(path, [(mapping.get(name, name), data) for name, data in read_zip(path)])
+
+
+def test_manifest_name_mismatch_in_zip(parts):
+    rename_entries(parts[1], {"export/part002.json": "export/part003.json"})
+    with pytest.raises(ValidationError, match="partNumber"):
+        load_session([parts[0]])
+
+
+def test_manifest_name_mismatch_in_folder(single_zip, tmp_path):
+    out = tmp_path / "out"
+    with zipfile.ZipFile(single_zip) as archive:
+        archive.extractall(out)
+    (out / "export/part001.json").rename(out / "export/part002.json")
+    with pytest.raises(ValidationError, match="partNumber"):
+        load_session([out])
+
+
+@pytest.mark.parametrize("name", ["session.json", "capture.jsonl"])
+def test_metadata_must_be_in_first_part(parts, name):
+    data = dict(read_zip(parts[0]))[name]
+    write_zip(parts[0], [e for e in read_zip(parts[0]) if e[0] != name])
+    write_zip(parts[1], [*read_zip(parts[1]), (name, data)])
+    with pytest.raises(ValidationError, match="partNumber 1"):
+        load_session([parts[0]])
+
+
+def test_deflated_directory_entries_are_ignored(single_zip):
+    with zipfile.ZipFile(single_zip, "a") as archive:
+        for name in ("frames/", "export/"):
+            info = zipfile.ZipInfo(name)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, b"", compress_type=zipfile.ZIP_DEFLATED)
+    patched = bytearray(single_zip.read_bytes())
+    # writestr はディレクトリを STORE にするため、中央ディレクトリを DEFLATED に書き換える
+    for name in (b"frames/", b"export/"):
+        header = patched.rfind(name) - 46
+        assert patched[header : header + 4] == b"PK\x01\x02"
+        struct.pack_into("<H", patched, header + 10, zipfile.ZIP_DEFLATED)
+        struct.pack_into("<I", patched, header + 20, 2)
+    single_zip.write_bytes(patched)
+    with zipfile.ZipFile(single_zip) as archive:
+        assert archive.getinfo("frames/").compress_type == zipfile.ZIP_DEFLATED
+    load_session([single_zip]).close()
+
+
+def test_huge_frame_number_in_zip(single_zip):
+    write_zip(single_zip, [*read_zip(single_zip), (f"frames/{'1' * 5000}.webp", b"x")])
+    with pytest.raises(ValidationError):
+        load_session([single_zip])
+
+
+@pytest.mark.parametrize("error", [NotImplementedError, RuntimeError, ValueError])
+def test_zip_read_errors_are_converted(single_zip, monkeypatch, error):
+    def fail(self, info, *args, **kwargs):
+        raise error("unsupported")
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", fail)
+    with pytest.raises(ValidationError):
+        load_session([single_zip])
+
+
+def test_config_format_version_reaches_adjustments(session, single_zip, tmp_path):
+    config = StitchConfig(format_version="9.9")
+    edit_json(session / "session.json", lambda v: v.update(formatVersion="9.9"))
+    override = tmp_path / "override.json"
+    override.write_bytes(adjustments(100).replace(b'"0.2"', b'"9.9"'))
+    (session / "adjustments.json").write_bytes(override.read_bytes())
+    for path in (None, override):
+        with load_session([session], config=config, adjustments_override_path=path) as loaded:
+            assert loaded.adjustments[0].dy == 100
+
+    newer = export_session_to_zips(session, tmp_path / "newer", config=config)[0]
+    write_zip(newer, [*read_zip(newer), ("adjustments.json", override.read_bytes())])
+    with load_session([newer], config=config) as loaded:
+        assert loaded.adjustments[0].dy == 100

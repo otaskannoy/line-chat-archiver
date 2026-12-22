@@ -518,3 +518,29 @@
 - 作成：`stitcher/tests/test_crc_and_path.py`（42 テスト、UTF-8 / CRLF）。
 - オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_smoke.py stitcher/tests/test_synthetic.py stitcher/tests/test_crc_and_path.py stitcher/tests/test_adjustments.py stitcher/tests/test_session_loader.py` → `246 passed in 4.83s`（終了コード `0`）。
 - 未確認：Windows Python 上での実行、Windows ジャンクションの `ensure_not_symlink` 挙動。
+
+## user-20261222-revpr7
+
+- 日時：2026-12-22 21:31 +09:00
+- 担当：ユーザー（統括・記録：Antigravity / Gemini Neon、実装・テスト：Claude Code / Sonnet 5.6）
+- テーマ：PR #7 レビュー指摘対応（Muse・gemini-code-assist）
+- 作業識別子：step2-stitcher, pr-b, review
+- 確認した統合先のコミット：`37d5cbb`（`feat/s2-2-3-loader-and-synthetic`）
+- 前提・参照：[user-20261222-s23a2f](#user-20261222-s23a2f)、PR [#6](https://github.com/otaskannoy/line-chat-archiver/pull/6)、PR [#7](https://github.com/otaskannoy/line-chat-archiver/pull/7)
+- 引継ぎ：PR #7 の修正コミットを push し `/gemini review` を投稿。続けて PR #8・PR #9 を順次リベース・修正する。
+
+### [FACT] 修正内容と検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-REV-PR7-LOADER.md`（1 分 26 秒）、`/tmp/herdr-work/lca/worklog-REV-PR7-SYNTH.md`（36 秒）。
+- `session_loader.py`：
+  - `baseRoi ⊆ captureRoi`・`baseRoi ⊆ cropRect` 包含検証（Muse 中 1）。
+  - フォルダ経路で `compute_crc32_file` を使用し、JSON・マニフェスト・フレーム・フォルダ内 `adjustments.json`・`frame_reader` へ `max_zip_entry_bytes` 上限を追加（Muse 中 2 / Bot）。
+  - 単一・複数・自動検出すべての ZIP パートへ `ensure_not_symlink` 適用（壊れたリンクのパートも検出して拒否、Muse 中 3）。
+  - マニフェスト名 `export/partNNN.json` と `partNumber` の一致、`session.json` / `capture.jsonl` が `partNumber == 1` にあることを検証（Muse 低 4）。
+  - `scroll` 値域・`plannedDy <= baseRoi高さ` を検証（Muse 低 5）。
+  - `frames/`・`export/` ディレクトリエントリは圧縮方式を問わず無視（Muse 低 6）。
+  - 巨大桁数フレーム番号の `ValueError` と `zipfile` の `NotImplementedError`/`RuntimeError`/`ValueError` を `ValidationError` へ変換（Audit L-1）。
+- `adjustments.py`：`formatVersion` の `"0.2"` ハードコードを廃止し `StitchConfig().format_version`（省略可能引数 `format_version` 付き）へ変更（Muse PR #6）。
+- `synthetic.py`：`ZipInfo.create_system = 3` を明示設定（Bot）、`include_adjustments: bool = False` を追加（Muse 低 7）。
+- 不採用判断：ZIP 検証の `ZipInfo.CRC` 比較（Bot）はヘッダ自己申告値で実データ破損を見逃すため不採用とし、実バイト検証を維持。
+- テスト：`.venv/bin/python -m pytest -q` → `292 passed in 6.95s`（終了コード `0`）。

@@ -12,7 +12,8 @@ import pytest
 from PIL import Image
 
 from stitcher.config import StitchConfig
-from stitcher.models import Rect
+from stitcher.models import AdjustmentOverride, Rect
+from stitcher.session_loader import load_session
 from stitcher.synthetic import (
     SyntheticSpec,
     _layout,
@@ -281,6 +282,61 @@ def test_export_does_not_overwrite_and_is_deterministic(tmp_path: Path) -> None:
     assert first[0].read_bytes() == second[0].read_bytes()
     with pytest.raises(FileExistsError):
         export_session_to_zips(session_dir, tmp_path / "a")
+
+
+@pytest.mark.parametrize("per_part", [500, 2])
+def test_export_entries_are_marked_as_unix(tmp_path: Path, per_part: int) -> None:
+    session_dir = generate_synthetic_session(tmp_path, SPEC)
+    config = StitchConfig(frames_per_part=per_part)
+    for path in export_session_to_zips(session_dir, tmp_path / "zips", config=config):
+        with zipfile.ZipFile(path) as archive:
+            assert archive.infolist()
+            assert all(info.create_system == 3 for info in archive.infolist())
+
+
+@pytest.mark.parametrize("per_part", [500, 2])
+def test_export_includes_adjustments_only_when_requested(tmp_path: Path, per_part: int) -> None:
+    session_dir = generate_synthetic_session(tmp_path, SPEC)
+    document = {
+        "formatVersion": "0.2",
+        "updatedAt": "2026-12-21T21:10:00+09:00",
+        "overrides": [
+            {
+                "fromIndex": 2,
+                "toIndex": 3,
+                "dy": 182,
+                "reason": "test",
+                "updatedAt": "2026-12-21T21:10:00+09:00",
+            }
+        ],
+    }
+    data = json.dumps(document).encode("utf-8")
+    (session_dir / "adjustments.json").write_bytes(data)
+    config = StitchConfig(frames_per_part=per_part)
+
+    default = export_session_to_zips(session_dir, tmp_path / "default", config=config)
+    assert all("adjustments.json" not in _read_zip(path) for path in default)
+    with load_session([default[0]], config=config) as session:
+        assert session.adjustments == ()
+        assert session.adjustments_source is None
+
+    paths = export_session_to_zips(
+        session_dir, tmp_path / "included", config=config, include_adjustments=True
+    )
+    parts = [_read_zip(path) for path in paths]
+    assert parts[0]["adjustments.json"] == data
+    assert all("adjustments.json" not in part for part in parts[1:])
+    with load_session([paths[0]], config=config) as session:
+        assert session.adjustments == (
+            AdjustmentOverride(2, 3, 182, "test", "2026-12-21T21:10:00+09:00"),
+        )
+        assert session.adjustments_source == f"{paths[0].name}:adjustments.json"
+
+
+def test_export_without_adjustments_file_ignores_include_flag(tmp_path: Path) -> None:
+    session_dir = generate_synthetic_session(tmp_path, SPEC)
+    paths = export_session_to_zips(session_dir, tmp_path / "zips", include_adjustments=True)
+    assert "adjustments.json" not in _read_zip(paths[0])
 
 
 def test_minimal_sample_fixture() -> None:
