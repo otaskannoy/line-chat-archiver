@@ -161,19 +161,19 @@
   - `adjustments.py` のシグネチャは、`capture.jsonl` の有効な frame index 集合と `baseRoi` 高さを引数で受け取る形に固定する（例: `load_adjustments(path: Path, valid_indices: frozenset[int], base_roi_height: int) -> tuple[list[AdjustmentOverride], list[str]]`）。これによりローダ（`S2-3c`）を待たずに `S2-3b` を切り出せる。`S2-3b` で ZIP 内読込用の `parse_adjustments_bytes` も追加する。
   - smoke テストでリポジトリ直下からの `.venv/bin/python -m stitcher --help` 成功も確認する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_smoke.py`
-- [ ] `S2-2` `[Assistant可]`（`S2-1` 後）: 合成ダミーセッション生成器と最小フィクスチャ作成
+- [x] `S2-2` `[Assistant可]`（`S2-1` 後）: 合成ダミーセッション生成器と最小フィクスチャ作成
   - 対象: `stitcher/src/stitcher/synthetic.py`, `stitcher/tests/test_synthetic.py`, `samples/minimal_v02/`（数十 KB 以内の極小フィクスチャ 1 セット）
   - 固定 seed で吹き出し・写真風領域・動くスタンプ模倣・単色背景・日付区切り（35〜90px）・`full`（ヘッダ/フッタ模倣付き）と `captureRoi` の混在・欠損フレーム・重複フレーム・単一/分割 ZIP（`export/partNNN.json` マニフェスト付き）を生成できるようにする。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_synthetic.py`
-- [ ] `S2-3a` `[Assistant可]`（`S2-1` 後）: CRC-32 検証と `file` パス検証の実装
+- [x] `S2-3a` `[Assistant可]`（`S2-1` 後）: CRC-32 検証と `file` パス検証の実装
   - 対象: `stitcher/src/stitcher/crc_and_path.py`, `stitcher/tests/test_crc_and_path.py`
   - IEEE CRC-32（`"123456789"` → `"cbf43926"`）と、`file` 正規表現（`^frames/\d{5,}\.(webp|png)$`、`"%05d".format(index)` 一致、`imageFormat` 拡張子一致、シンボリックリンク拒否）を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_crc_and_path.py`
-- [ ] `S2-3b` `[Assistant可]`（`S2-1` 後。有効 index 集合を引数で受け取るシグネチャのため `S2-3c` を待たずに着手可）: `adjustments.json` ローダ＆厳格バリデータの実装
+- [x] `S2-3b` `[Assistant可]`（`S2-1` 後。有効 index 集合を引数で受け取るシグネチャのため `S2-3c` を待たずに着手可）: `adjustments.json` ローダ＆厳格バリデータの実装
   - 対象: `stitcher/src/stitcher/adjustments.py`, `stitcher/tests/test_adjustments.py`
   - [session-format.md](session-format.md) の 4 エラー条件（項目番号とペア付きエラー）および `dy >= baseRoi高さ` 警告を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_adjustments.py`
-- [ ] `S2-3c` `[Assistant可]`（`S2-3a` 後）: セッションフォルダ／単一 ZIP／分割 ZIP ローダの実装
+- [x] `S2-3c` `[Assistant可]`（`S2-3a` 後）: セッションフォルダ／単一 ZIP／分割 ZIP ローダの実装
   - 対象: `stitcher/src/stitcher/session_loader.py`, `stitcher/tests/test_session_loader.py`
   - フォルダ・単一 ZIP・500 フレーム分割 ZIP（`part001.zip` からの連番自動検出および複数指定）をホワイトリスト検証付きで読み込み、不完全最終行の警告破棄・CRC 不一致/欠損フレーム判定を行う。
   - [session-format.md](session-format.md) の ZIP 規則（エクスポートマニフェストによるパート不足・余剰・世代混入の検出、ディレクトリエントリ、同名重複、`STORE` 以外の拒否、エントリ／合計サイズ上限、再圧縮 ZIP の拒否）と、`--adjustments` の優先順位を実装する。

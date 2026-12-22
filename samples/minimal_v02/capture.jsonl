@@ -1,0 +1,5 @@
+{"type": "event", "event": "start", "occurredAt": "2026-12-21T20:30:01+09:00", "lastFrameIndex": null, "reason": null, "detail": null}
+{"type": "frame", "index": 0, "file": "frames/00000.webp", "byteSize": 10064, "crc32": "40f09c8a", "capturedAt": "2026-12-21T20:30:02+09:00", "status": "ok", "imageType": "full", "cropRect": {"left": 0, "top": 0, "right": 270, "bottom": 600}}
+{"type": "frame", "index": 1, "file": "frames/00001.webp", "byteSize": 8258, "crc32": "76b2986b", "capturedAt": "2026-12-21T20:30:04+09:00", "status": "ok", "imageType": "full", "cropRect": {"left": 0, "top": 0, "right": 270, "bottom": 600}}
+{"type": "frame", "index": 2, "file": "frames/00002.webp", "byteSize": 8554, "crc32": "0648ec4d", "capturedAt": "2026-12-21T20:30:06+09:00", "status": "ok", "imageType": "full", "cropRect": {"left": 0, "top": 0, "right": 270, "bottom": 600}}
+{"type": "frame", "index": 3, "file": "frames/00003.webp", "byteSize": 12860, "crc32": "8d49026d", "capturedAt": "2026-12-21T20:30:08+09:00", "status": "ok", "imageType": "captureRoi", "cropRect": {"left": 0, "top": 30, "right": 270, "bottom": 555}}

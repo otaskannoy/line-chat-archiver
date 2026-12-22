@@ -1,0 +1,34 @@
+{
+  "formatVersion": "0.2",
+  "sessionId": "minimal_v02",
+  "createdAt": "2026-12-21T20:30:00+09:00",
+  "direction": "down",
+  "device": {
+    "widthPx": 270,
+    "heightPx": 600,
+    "densityDpi": 420
+  },
+  "baseRoi": {
+    "left": 0,
+    "top": 60,
+    "right": 270,
+    "bottom": 540
+  },
+  "captureRoi": {
+    "left": 0,
+    "top": 30,
+    "right": 270,
+    "bottom": 555
+  },
+  "scroll": {
+    "startX": 135,
+    "startY": 391,
+    "endX": 135,
+    "endY": 209,
+    "dragDurationMs": 400,
+    "holdDurationMs": 120,
+    "settleWaitMs": 900,
+    "plannedDy": 182
+  },
+  "imageFormat": "WEBP_LOSSLESS"
+}
