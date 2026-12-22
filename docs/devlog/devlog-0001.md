@@ -519,6 +519,35 @@
 - オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_smoke.py stitcher/tests/test_synthetic.py stitcher/tests/test_crc_and_path.py stitcher/tests/test_adjustments.py stitcher/tests/test_session_loader.py` → `246 passed in 4.83s`（終了コード `0`）。
 - 未確認：Windows Python 上での実行、Windows ジャンクションの `ensure_not_symlink` 挙動。
 
+## user-20261222-s24o6v
+
+- 日時：2026-12-22 20:32 +09:00
+- 担当：ユーザー（統括・レビュー・記録：Antigravity / Gemini Neon、実装：Claude Code / Opus 5.6）
+- テーマ：PR-B（#7）作成、`S2-4`（`overlap.py` 重なり推定エンジン）実装完了
+- 作業識別子：step2-stitcher, pr-b, s2-4, pr-c
+- 確認した統合先のコミット：`37d5cbb`（`feat/s2-2-3-loader-and-synthetic`）
+- 前提・参照：[user-20261222-s23a2f](#user-20261222-s23a2f)、[docs/architecture.md](../architecture.md)
+- 引継ぎ：PR-B [#7](https://github.com/otaskannoy/line-chat-archiver/pull/7) 作成済み（未マージ）。`S2-4` 完了を受け、`feat/s2-4-overlap` へ切り替えて全件テスト回収後に PR-C を作成し、続けて PR-D（`S2-5`〜`S2-7`）へ進む。
+
+### [FACT] PR-B 作成
+
+- コミット `37d5cbb`（18 ファイル、2405 insertions / 29 deletions）を `origin/feat/s2-2-3-loader-and-synthetic` へ push。
+- PR [#7](https://github.com/otaskannoy/line-chat-archiver/pull/7)（`feat/s2-2-3-loader-and-synthetic` → `feat/s2-1-skeleton`）を作成。
+
+### [FACT] `S2-4` 実装・検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-S2-4-01.md`（所要 7 分 12 秒）。
+- 作成：`stitcher/src/stitcher/overlap.py`、`stitcher/tests/test_overlap.py`（UTF-8 / CRLF、`config.py` 未変更）。
+- オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_overlap.py` → `51 passed in 9.77s`（終了コード `0`）。
+- 未学習 seed（300〜315、内容 6 種、1920 ペア）での参考評価：範囲内 1152 ペアすべて 1 位正答（HIGH 1140 / LOW 11 / FAILED 1）、範囲外 768 ペア（FAILED 717 / LOW 50 / 誤 HIGH 1）。
+- 閾値（`OverlapThresholds` 6 個）：`min_patch_variance=4.0`、`high_max_score=5.0`、`failed_min_score=7.0`、`high_min_margin=0.7`、`high_min_gap=2.0`、`high_min_patches=3`（合成データ基準、実データ未検証）。
+
+### [DECISION] `S2-4` 設計判断の承認
+
+- 低分散パッチ除外を「片側でも単色」ではなく「両側とも単色」のみに変更する判断を承認（まばらな画面で誤った `dy` が HIGH になるのを 16 件→1 件へ大幅低減）。
+- `estimate_session_transitions` は `crop_rect` 参照のため `frames: Sequence[FrameRecord]` を受け取る形を承認。
+- 粗探索は 1/2 縮小の開始行を 1px ずらした組も併用し、奇数 `dy` の候補漏れを防止。
+
 ## user-20261222-revpr7
 
 - 日時：2026-12-22 21:31 +09:00
@@ -544,3 +573,27 @@
 - `synthetic.py`：`ZipInfo.create_system = 3` を明示設定（Bot）、`include_adjustments: bool = False` を追加（Muse 低 7）。
 - 不採用判断：ZIP 検証の `ZipInfo.CRC` 比較（Bot）はヘッダ自己申告値で実データ破損を見逃すため不採用とし、実バイト検証を維持。
 - テスト：`.venv/bin/python -m pytest -q` → `292 passed in 6.95s`（終了コード `0`）。
+
+## user-20261222-revpr8
+
+- 日時：2026-12-22 21:44 +09:00
+- 担当：ユーザー（統括・記録：Antigravity / Gemini Neon、実装・評価・テスト：Claude Code / Opus 5.6）
+- テーマ：PR #8 レビュー指摘対応（`overlap.py` 範囲外素通り抑制・大スタンプ救済・`steps>=2` 上限緩和・`StitchConfig` 統合）
+- 作業識別子：step2-stitcher, pr-c, review
+- 確認した統合先のコミット：`29ae34f`（PR #7 `fb043f1` 上へリベース済み）
+- 前提・参照：[user-20261222-revpr7](#user-20261222-revpr7)、PR [#8](https://github.com/otaskannoy/line-chat-archiver/pull/8)
+- 引継ぎ：PR #8 を `--force-with-lease` push し `/gemini review` を投稿。続けて PR #9 をリベース・修正し、`assembler.py` 側にも L-5（`steps` 計算）を反映する。
+
+### [FACT] 修正内容と定量評価（Before → After）
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-REV-PR8-01.md`（所要 9 分 28 秒）。
+- 変更：`stitcher/src/stitcher/config.py`、`stitcher/src/stitcher/overlap.py`、`stitcher/tests/test_overlap.py`（69 passed、+18 件）、`docs/architecture.md`（UTF-8 / CRLF）。
+- 未学習 seed（300〜315、内容 6 種。閾値調整は別 seed 400〜415 のみ）：
+  - `steps=1` 範囲内（1152）：1 位正答 `1152 → 1152`（HIGH `1140 → 1111` / LOW `11 → 36` / FAILED `1 → 5`）。
+  - `steps=1` 範囲外（768）：誤 HIGH `1 → 0`、誤 LOW `50 → 3`（素通り **6.6% → 0.4%**）。
+  - `steps=2` 範囲内（384）：**誤 HIGH `19 → 0`**（1 位正答 `365 → 368`、FAILED `3 → 32`）。
+  - `steps=2` 範囲外（384）：誤 HIGH `3 → 1`、誤 LOW `46 → 7`。
+  - 大スタンプ 160×200px 範囲内（384）：FAILED **`158 → 78`**（1 位正答 `384 → 384`）。範囲外（128）：誤判定 `0 → 0`。
+- 主な修正：`clear_max_score=0.1` 超でのマージン・パッチ数不足を `FAILED` 化、スコア `7〜14` の高マージン救済、2 位候補最大 5 件の等倍評価、粗探索分散閾値 `1.0` 分離＋全滅時等倍フォールバック、`steps>=2` 上限 `max(H*0.85, H-128px)`、L-5（`anchor` 同画面最終 index から `steps` 算出）、`StitchConfig` 統合（`OverlapThresholds.from_config`）、`docs/architecture.md` 同期。
+- 全体テスト：`.venv/bin/python -m pytest -q` → `361 passed in 13.69s`（終了コード `0`）。
+- 残制約：吹き出しが極端に少ない画面での範囲外素通り（`steps=1`: LOW 3、`steps=2`: LOW 7 / HIGH 1）、1 ペア処理時間（0.6〜1.4 秒、高速化未対応）、実データ未検証。

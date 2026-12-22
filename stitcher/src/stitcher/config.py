@@ -30,6 +30,7 @@ class StitchConfig:
     fallback_max_ratio: float = 1.35  # 2 次窓 [0, plannedDy * 1.35]
     duplicate_dy_tolerance_px: int = 2  # |dy| がこの値以下かつ高一致なら重複
     max_dy_roi_ratio: float = 0.85  # baseRoi 高さに対する dy の異常値上限
+    min_skip_overlap_px: int = 128  # 2 スクロール以上離れた照合で残すべき最小の重なり
 
     # --- 重なり推定: 粗探索と再評価 ---
     coarse_downscale: int = 2  # 1/2 縮小
@@ -44,6 +45,23 @@ class StitchConfig:
     patch_height_px: int = 64
     coarse_patch_height_px: int = 32  # 1/2 縮小画像上の px
     trim_ratio: float = 0.25  # 誤差上位を棄却する割合
+
+    # --- 重なり推定: 信頼度の閾値（正本に数値がなく、合成データで決めた値） ---
+    # 輝度は 0〜255、スコアは同じ尺度の平均絶対差。
+    # マージンは 1 位と 2 位のスコア差で、gap が差そのもの、margin が 2 位に対する比率
+    min_patch_variance: float = 4.0  # 輝度分散がこの値未満のパッチを単色とみなす
+    coarse_min_patch_variance: float = 1.0  # 同、縮小画像用（平均化で分散が下がるため小さくする）
+    high_max_score: float = 5.0  # HIGH と重複判定（高一致）に許すスコアの上限
+    high_min_margin: float = 0.75
+    high_min_gap: float = 2.0
+    high_min_patches: int = 5  # HIGH と救済に必要な、比較に使えたパッチ数
+    clear_max_score: float = 0.1  # ほぼ完全一致。マージンやパッチが不足しても LOW に留める
+    failed_min_margin: float = 0.6  # 完全一致でなく、マージンがこの値未満なら FAILED
+    failed_min_gap: float = 1.0
+    failed_min_score: float = 7.0  # この値を超えたら、下の救済条件を満たさない限り FAILED
+    rescue_max_score: float = 14.0  # 救済（LOW）するスコアの上限
+    rescue_min_margin: float = 0.4
+    rescue_min_gap: float = 6.0
 
     # --- スマート改ページ ---
     page_target_height_px: int = 3000

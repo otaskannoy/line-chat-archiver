@@ -178,7 +178,7 @@
   - フォルダ・単一 ZIP・500 フレーム分割 ZIP（`part001.zip` からの連番自動検出および複数指定）をホワイトリスト検証付きで読み込み、不完全最終行の警告破棄・CRC 不一致/欠損フレーム判定を行う。
   - [session-format.md](session-format.md) の ZIP 規則（エクスポートマニフェストによるパート不足・余剰・世代混入の検出、ディレクトリエントリ、同名重複、`STORE` 以外の拒否、エントリ／合計サイズ上限、再圧縮 ZIP の拒否）と、`--adjustments` の優先順位を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_session_loader.py`
-- [ ] `S2-4` `[Main]`（`S2-2`, `S2-3a〜c` 後）: 重なり推定エンジンの実装
+- [x] `S2-4` `[Main]`（`S2-2`, `S2-3a〜c` 後）: 重なり推定エンジンの実装
   - 対象: `stitcher/src/stitcher/overlap.py`, `stitcher/tests/test_overlap.py`
   - 1/2 粗探索→等倍 ±4px 再評価、1 次/2 次探索窓、輝度＋縦エッジ、横 5 列×縦パッチ低分散除外＋Trimmed Mean SAD、`HIGH`/`LOW`/`FAILED` 判定、`dy ≈ 0` 重複破棄（直前の有効基準フレーム維持）、`i↔i+2` 復旧を実装する。
   - 完了確認: `.venv/bin/python -m pytest -q stitcher/tests/test_overlap.py`
