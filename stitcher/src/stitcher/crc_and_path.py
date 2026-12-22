@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
+import zlib
 from pathlib import Path
 
-from stitcher.models import ImageFormat
+from stitcher.models import IMAGE_FORMAT_EXTENSIONS, ImageFormat, SecurityViolationError, ValidationError
 
 
 def compute_crc32_bytes(data: bytes) -> str:
@@ -12,7 +14,7 @@ def compute_crc32_bytes(data: bytes) -> str:
 
     テストベクタ: b"123456789" -> "cbf43926"
     """
-    raise NotImplementedError("S2-3a")
+    return format(zlib.crc32(data), "08x")
 
 
 def compute_crc32_file(path: Path) -> str:
@@ -20,7 +22,14 @@ def compute_crc32_file(path: Path) -> str:
 
     分割して読み、ファイル全体を一度にメモリへ載せない。OSError はそのまま送出する。
     """
-    raise NotImplementedError("S2-3a")
+    crc = 0
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            crc = zlib.crc32(chunk, crc)
+    return format(crc, "08x")
 
 
 def validate_frame_path(file: str, index: int, image_format: ImageFormat) -> None:
@@ -28,12 +37,28 @@ def validate_frame_path(file: str, index: int, image_format: ImageFormat) -> Non
 
     1. 文字列全体が ^frames/\\d{5,}\\.(webp|png)$ に一致すること（数字は ASCII のみ、
        末尾の改行も不可）。違反は SecurityViolationError。
-    2. 数字部分が f"{index:05d}" と一致すること。違反は ValidationError。
+    2. index が 0 以上の整数（bool 不可）で、数字部分が f"{index:05d}" と一致すること。違反は ValidationError。
     3. 拡張子が IMAGE_FORMAT_EXTENSIONS[image_format] と一致すること。違反は ValidationError。
 
     ファイルの存在は確認しない（欠損フレームの判定は session_loader が行う）。
     """
-    raise NotImplementedError("S2-3a")
+    match = re.fullmatch(r"frames/([0-9]{5,})\.(webp|png)", file)
+    if not match:
+        raise SecurityViolationError(f"不正な frame パスです: {file!r}")
+
+    # bool や負値は書式化すると正しい番号に見える場合があるため、先に拒否する
+    if type(index) is not int or index < 0:
+        raise ValidationError(f"frame index は 0 以上の整数にしてください: {index!r}")
+
+    digits = match.group(1)
+    expected_digits = f"{index:05d}"
+    if digits != expected_digits:
+        raise ValidationError(f"frame index が一致しません: {digits!r} != {expected_digits!r}")
+
+    ext = match.group(2)
+    expected_ext = IMAGE_FORMAT_EXTENSIONS[image_format]
+    if f".{ext}" != expected_ext:
+        raise ValidationError(f"拡張子が image_format と一致しません: .{ext} != {expected_ext}")
 
 
 def ensure_not_symlink(path: Path) -> None:
@@ -42,4 +67,5 @@ def ensure_not_symlink(path: Path) -> None:
     リンク先が存在しない場合も拒否する。path が存在しない場合は何もしない。
     親は調べないため、呼び出し側は frames/ と画像ファイルのそれぞれに対して呼ぶ。
     """
-    raise NotImplementedError("S2-3a")
+    if path.is_symlink():
+        raise SecurityViolationError(f"シンボリックリンクは禁止です: {path}")

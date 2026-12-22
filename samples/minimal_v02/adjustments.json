@@ -1,0 +1,13 @@
+{
+  "formatVersion": "0.2",
+  "updatedAt": "2026-12-21T21:10:00+09:00",
+  "overrides": [
+    {
+      "fromIndex": 2,
+      "toIndex": 3,
+      "dy": 182,
+      "reason": "合成データの手動調整例（真の移動量と同じ値）",
+      "updatedAt": "2026-12-21T21:10:00+09:00"
+    }
+  ]
+}

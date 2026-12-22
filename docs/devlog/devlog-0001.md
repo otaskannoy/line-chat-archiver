@@ -435,3 +435,112 @@
 - 全 11 ファイル＋更新文書の UTF-8 / 純粋 CRLF を確認。Python 3.11〜3.13 での動作は未確認。
 - `cli.py` の未実装暫定終了コードは `70`（`S2-6` で置換）。`docs/plan.md` 内の Pillow 用途記述の残り（PDF 出力）を修正。
 - `S2-3b` で `parse_adjustments_bytes` を追加し、ZIP 内 `adjustments.json` の `adjustmentsSource` は `<zip名>:adjustments.json` とする方針に整理。
+
+## user-20261222-s23b4k
+
+- 日時：2026-12-22 20:22 +09:00
+- 担当：ユーザー（統括・レビュー・記録：Antigravity / Gemini Neon、実装：Claude Code / Sonnet 5.6）
+- テーマ：`S2-3b`（`adjustments.py` ローダ＆厳格バリデータ）実装完了と並列体制拡張
+- 作業識別子：step2-stitcher, s2-3b
+- 確認した統合先のコミット：`da741fc`（`feat/s2-1-skeleton` → `feat/s2-2-3-loader-and-synthetic`）
+- 前提・参照：[user-20261222-s2p1a7](#user-20261222-s2p1a7)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：`S2-3b` 完了。`w6:p4`（Sonnet 5.6）は続けて `S2-3c`（`session_loader.py`）へ着手。`w6:p2`（Opus 5.6）は `S2-2`、`w6:p3`（Qwen4）は `S2-3a` を並列実行中。
+
+### [DECISION] 並列オーケストレーションと専用作業記録の運用開始
+
+- 編集対象ファイルの完全分離＋各ワーカー専用作業記録（`/tmp/herdr-work/lca/worklog-*.md`）＋共有ファイル（`devlog` / `handover` / `plan`）と Git 操作はオーケストレーター単独の運用を採用。
+- 追加ペイン `w6:p4`（Claude Code / Sonnet 5.6）を軽〜中量実装担当として組み込み、3 並列稼働へ移行。
+
+### [FACT] `S2-3b` 実装・検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-S2-3B-01.md`（所要 46 秒）。
+- 変更・作成：`stitcher/src/stitcher/adjustments.py`（`parse_adjustments_bytes` 追加＋`load_adjustments` 実装）、`stitcher/tests/test_adjustments.py`（UTF-8 / CRLF）。
+- オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_adjustments.py` → `62 passed in 0.25s`（終了コード `0`）。
+- 実装確認：`type(v) is int` での `bool` 拒否、全エラーメッセージへの配列インデックスと `(fromIndex, toIndex)` 付与、半開区間 `[fromIndex, toIndex)` 重複検出、`dy == 0` 許容・`dy >= base_roi_height` 警告、`RecursionError` 変換を確認。
+- 仕様判断：BOM 付き UTF-8 は正本（UTF-8）通り `ValidationError` で拒否を維持（Windows 手編集で困った場合に再検討）。
+
+## user-20261222-s22m9q
+
+- 日時：2026-12-22 20:23 +09:00
+- 担当：ユーザー（統括・レビュー・記録：Antigravity / Gemini Neon、実装：Claude Code / Opus 5.6）
+- テーマ：`S2-2`（合成ダミーセッション生成器・極小フィクスチャ `samples/minimal_v02/`）実装完了
+- 作業識別子：step2-stitcher, s2-2
+- 確認した統合先のコミット：`da741fc`（`feat/s2-1-skeleton` → `feat/s2-2-3-loader-and-synthetic`）
+- 前提・参照：[user-20261222-s23b4k](#user-20261222-s23b4k)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：`S2-2` 完了。`w6:p2`（Opus 5.6）は `S2-4`（`overlap.py`）へ並列着手。`w6:p4`（Sonnet 5.6）は `S2-3c`、`w6:p3`（Qwen4）は `S2-3a` を実行中。
+
+### [FACT] `S2-2` 実装・検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-S2-2-01.md`（所要 3 分 36 秒）。
+- 変更・作成：`stitcher/src/stitcher/synthetic.py`、`stitcher/tests/test_synthetic.py`、`samples/minimal_v02/`（7 ファイル、合計 41,807 バイト）。
+- オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_synthetic.py` → `26 passed in 4.43s`（終了コード `0`）、`samples/minimal_v02` の総サイズ `41,807` バイトを確認。
+- 主な設計確認：縦長仮想トークからのオンデマンド描画、`corrupt_indices` の中央 1 バイト反転（サイズ不変で CRC のみ不一致）、負の `dys` 許容（`dy < 0` テスト用）、固定日時での決定論 `STORE` ZIP 生成（全パート `export/partNNN.json` 格納）。
+- 未確認：500 フレーム超の実サイズ分割は未実行（`frames_per_part=2` で確認済み）。
+
+## user-20261222-s23c8p
+
+- 日時：2026-12-22 20:26 +09:00
+- 担当：ユーザー（統括・レビュー・記録：Antigravity / Gemini Neon、実装：Claude Code / Sonnet 5.6）
+- テーマ：`S2-3c`（`session_loader.py` フォルダ／単一 ZIP／分割 ZIP ローダ）実装完了と `S2-3a` タイムアウト引継ぎ
+- 作業識別子：step2-stitcher, s2-3c, s2-3a
+- 確認した統合先のコミット：`da741fc`（`feat/s2-1-skeleton` → `feat/s2-2-3-loader-and-synthetic`）
+- 前提・参照：[user-20261222-s22m9q](#user-20261222-s22m9q)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：`S2-3c` 完了。`S2-3a` は `w6:p3`（Qwen4）が 10 分タイムアウトのため中断し、`crc_and_path.py` レビューと `test_crc_and_path.py` 作成を `w6:p4`（Sonnet 5.6）へ引き継ぐ。`w6:p2`（Opus 5.6）は `S2-4`（`overlap.py`）を実行中。
+
+### [FACT] `S2-3c` 実装・検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-S2-3C-01.md`（所要 3 分 3 秒）。
+- 変更・作成：`stitcher/src/stitcher/session_loader.py`、`stitcher/tests/test_session_loader.py`（UTF-8 / CRLF）。
+- オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_session_loader.py` → `84 passed in 1.88s`（終了コード `0`）。
+- 仕様・セキュリティ確認：`orig_filename` による Zip Slip / NUL / `\` / `..` / 絶対パス / ドライブ名 / 末尾改行検査、`S_ISLNK` シンボリックリンク拒否、全エントリ名先検査による再圧縮 ZIP 案内、`STORE` 強制とサイズ上限・ヘッダ整合性、マニフェスト `partNumber` 連番と `frameIndexRange` 被覆検証、`type(value) is not int` での `bool` 拒否、`parse_adjustments_bytes` 連携と `adjustmentsSource` 記録を確認。
+- 仕様判断の確認：ZIP 構造／CRC 破損は `ValidationError`、`capture.jsonl` の `crc32`／`byteSize` 不一致は `missing_indices` 扱い、`export/` 内非マニフェストファイルは警告して無視。
+
+### [OPEN] `S2-3a` タイムアウトと引継ぎ
+
+- `w6:p3`（OpenCode / Qwen4-35B-A3B）の `TASK-S2-3A-01` は 10 分の待ち上限に到達（`crc_and_path.py` は作成済み、`test_crc_and_path.py` 未作成）。
+- ルールに従い `w6:p3` を中断し、`w6:p4`（Sonnet 5.6）へ `TASK-S2-3A-02`（`crc_and_path.py` 確認・`test_crc_and_path.py` 作成）を引き継ぐ。
+
+## user-20261222-s23a2f
+
+- 日時：2026-12-22 20:28 +09:00
+- 担当：ユーザー（統括・レビュー・記録：Antigravity / Gemini Neon、初期実装：OpenCode / Qwen4-35B-A3B、仕上げ・レビュー・テスト：Claude Code / Sonnet 5.6）
+- テーマ：`S2-3a`（`crc_and_path.py`）完了と PR-B（`feat/s2-2-3-loader-and-synthetic`）統合準備
+- 作業識別子：step2-stitcher, s2-3a, pr-b
+- 確認した統合先のコミット：`da741fc`（`feat/s2-1-skeleton` → `feat/s2-2-3-loader-and-synthetic`）
+- 前提・参照：[user-20261222-s23c8p](#user-20261222-s23c8p)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：PR-B 対象（`S2-2`・`S2-3a`・`S2-3b`・`S2-3c`）の 246 件テストがすべて通過。`overlap.py` 以外を明示ステージして PR-B を作成する。`w6:p2`（Opus 5.6）は引き続き `S2-4`（`overlap.py`）を実行中。
+
+### [FACT] `S2-3a` 仕上げ・PR-B 全体検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-S2-3A-02.md`（所要 41 秒）。
+- `w6:p3`（Qwen4）は 12 分 28 秒（8.6 tok/s）時点で二重 `Escape` により中断（`crc_and_path.py` のみ作成済み、テスト未作成）。以後、Qwen4 には軽量な確認／単一コマンド系を優先し、複数ファイルの実装は Claude 系へ配分する。
+- レビュー修正：`validate_frame_path` で `index=True`/`False` が `"00001"`/`"00000"` に一致してすり抜ける不具合を Sonnet 5.6 が検出し、`type(index) is not int or index < 0` を `ValidationError` で拒否するよう修正。
+- 作成：`stitcher/tests/test_crc_and_path.py`（42 テスト、UTF-8 / CRLF）。
+- オーケストレーター照合：`.venv/bin/python -m pytest -q stitcher/tests/test_smoke.py stitcher/tests/test_synthetic.py stitcher/tests/test_crc_and_path.py stitcher/tests/test_adjustments.py stitcher/tests/test_session_loader.py` → `246 passed in 4.83s`（終了コード `0`）。
+- 未確認：Windows Python 上での実行、Windows ジャンクションの `ensure_not_symlink` 挙動。
+
+## user-20261222-revpr7
+
+- 日時：2026-12-22 21:31 +09:00
+- 担当：ユーザー（統括・記録：Antigravity / Gemini Neon、実装・テスト：Claude Code / Sonnet 5.6）
+- テーマ：PR #7 レビュー指摘対応（Muse・gemini-code-assist）
+- 作業識別子：step2-stitcher, pr-b, review
+- 確認した統合先のコミット：`37d5cbb`（`feat/s2-2-3-loader-and-synthetic`）
+- 前提・参照：[user-20261222-s23a2f](#user-20261222-s23a2f)、PR [#6](https://github.com/otaskannoy/line-chat-archiver/pull/6)、PR [#7](https://github.com/otaskannoy/line-chat-archiver/pull/7)
+- 引継ぎ：PR #7 の修正コミットを push し `/gemini review` を投稿。続けて PR #8・PR #9 を順次リベース・修正する。
+
+### [FACT] 修正内容と検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-REV-PR7-LOADER.md`（1 分 26 秒）、`/tmp/herdr-work/lca/worklog-REV-PR7-SYNTH.md`（36 秒）。
+- `session_loader.py`：
+  - `baseRoi ⊆ captureRoi`・`baseRoi ⊆ cropRect` 包含検証（Muse 中 1）。
+  - フォルダ経路で `compute_crc32_file` を使用し、JSON・マニフェスト・フレーム・フォルダ内 `adjustments.json`・`frame_reader` へ `max_zip_entry_bytes` 上限を追加（Muse 中 2 / Bot）。
+  - 単一・複数・自動検出すべての ZIP パートへ `ensure_not_symlink` 適用（壊れたリンクのパートも検出して拒否、Muse 中 3）。
+  - マニフェスト名 `export/partNNN.json` と `partNumber` の一致、`session.json` / `capture.jsonl` が `partNumber == 1` にあることを検証（Muse 低 4）。
+  - `scroll` 値域・`plannedDy <= baseRoi高さ` を検証（Muse 低 5）。
+  - `frames/`・`export/` ディレクトリエントリは圧縮方式を問わず無視（Muse 低 6）。
+  - 巨大桁数フレーム番号の `ValueError` と `zipfile` の `NotImplementedError`/`RuntimeError`/`ValueError` を `ValidationError` へ変換（Audit L-1）。
+- `adjustments.py`：`formatVersion` の `"0.2"` ハードコードを廃止し `StitchConfig().format_version`（省略可能引数 `format_version` 付き）へ変更（Muse PR #6）。
+- `synthetic.py`：`ZipInfo.create_system = 3` を明示設定（Bot）、`include_adjustments: bool = False` を追加（Muse 低 7）。
+- 不採用判断：ZIP 検証の `ZipInfo.CRC` 比較（Bot）はヘッダ自己申告値で実データ破損を見逃すため不採用とし、実バイト検証を維持。
+- テスト：`.venv/bin/python -m pytest -q` → `292 passed in 6.95s`（終了コード `0`）。
