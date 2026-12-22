@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import json
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -82,7 +82,7 @@ class AssemblyResult:
 def load_base_roi_rgb(session: LoadedSession, index: int) -> np.ndarray:
     """フレーム index の baseRoi 部分を RGB (高さ x 幅 x 3, uint8) で返す。"""
     data = session.read_frame_bytes(index)  # 未記録・欠損はここで ValidationError
-    record = next(f for f in session.frames if f.index == index)
+    record = session._frames_by_index[index]
     crop, roi = record.crop_rect, session.meta.base_roi
     if not (
         crop.left <= roi.left
@@ -160,6 +160,7 @@ class _Stitching:
     segments: list[tuple[list[FramePlacement], int | None]]
     transitions: list[TransitionResult]
     dedup_frames: int = 0
+    skipped_frames: int = 0
     manual_overrides: int = 0
 
 
@@ -173,9 +174,11 @@ def assemble_session(
 ) -> AssemblyResult:
     """フレームのつなぎを決め、セグメント構成と診断レポートを返す。
 
-    手動指定は自動推定より優先する。dy == 0 の手動指定と重複フレームは基準フレーム
-    （anchor）を変えないが、同じ位置にあるので、その index を fromIndex とする
-    後続の手動指定も適用する。適用できない手動指定は ValidationError とする。
+    手動指定は自動推定より優先する。dy == 0 の手動指定は toIndex の行を足さず、
+    toIndex（画像が欠損なら元のまま）を次の推定の基準フレーム（anchor）にする。
+    自動で重複と判定したフレームは anchor を変えない。どちらも anchor と同じ位置なので、
+    その index を fromIndex とする後続の手動指定も適用する。
+    適用できない手動指定は ValidationError とする。
     """
     config = config if config is not None else StitchConfig()
     usable = [f for f in session.frames if f.index not in session.missing_indices]
@@ -216,6 +219,7 @@ def assemble_session(
             low_confidence_count=sum(t.confidence == "LOW" for t in transitions),
             failed_count=failed_count,
             page_count=0,
+            skipped_frames=state.skipped_frames,
         ),
         transitions=transitions,
         pages=(),
@@ -243,15 +247,15 @@ def _stitch(
             )
         return cache[frame.index]
 
-    def match(a: FrameRecord, b: FrameRecord, duplicates: int) -> TransitionResult:
+    def match(a: FrameRecord, b: FrameRecord, same_screen: int) -> TransitionResult:
         return estimate_features_overlap(
             features(a),
             features(b),
             meta.scroll.planned_dy,
             from_index=a.index,
             to_index=b.index,
-            # 欠損フレームの分は進んでいるが、重複フレームの分は進んでいない
-            steps=max(1, b.index - a.index - duplicates),
+            # 欠損・飛ばしたフレームの分は進んでいるが、同じ画面だったフレームまでは進んでいない
+            steps=max(1, b.index - same_screen),
             config=config,
             thresholds=thresholds,
         )
@@ -259,7 +263,8 @@ def _stitch(
     state = _Stitching(
         segments=[([FramePlacement(indices[0], 0, 0, height)], None)], transitions=[]
     )
-    anchor, position, duplicates = usable[0], 1, 0
+    anchor, position = usable[0], 1
+    last_same_index = anchor.index  # anchor と同じ画面だった最後のフレーム
     aliases = [anchor.index]  # anchor と同じ位置にあるフレーム
 
     def place(frame: FrameRecord, dy: int) -> None:
@@ -270,9 +275,11 @@ def _stitch(
         placements.append(FramePlacement(frame.index, y_start, crop_top, y_start + height))
 
     while True:
-        override = next(
-            (overrides_by_from.pop(i) for i in aliases if i in overrides_by_from), None
-        )
+        override = None
+        for index in aliases:
+            if index in overrides_by_from:
+                override = overrides_by_from.pop(index)
+                break
         if override is not None:
             target = positions.get(override.to_index)
             if target is None and override.dy > 0:
@@ -291,14 +298,17 @@ def _stitch(
                     warnings=(WARNING_MANUAL_OVERRIDE,),
                 )
             )
+            # まだ処理していない toIndex より前のフレームは飛ばされる
+            state.skipped_frames += max(0, bisect_left(indices, override.to_index) - position)
             position = max(position, bisect_right(indices, override.to_index))
+            last_same_index = override.to_index
             if override.dy == 0:
                 aliases.append(override.to_index)
                 if target is not None:  # 欠損分は missing_frames で数える
                     state.dedup_frames += 1
-                    duplicates += 1
+                    anchor = usable[target]
             else:
-                anchor, duplicates = usable[target], 0
+                anchor = usable[target]
                 aliases = [anchor.index]
                 place(anchor, override.dy)
             continue
@@ -308,14 +318,14 @@ def _stitch(
         for index in cache.keys() - {anchor.index, indices[position]}:
             del cache[index]
         target = position
-        result = match(anchor, usable[target], duplicates)
+        result = match(anchor, usable[target], last_same_index)
         if (
             result.confidence != "HIGH"
             and position + 1 < len(usable)
             # 手動指定の起点になるフレームは飛ばさない
             and indices[position] not in overrides_by_from
         ):
-            skipping = match(anchor, usable[position + 1], duplicates)
+            skipping = match(anchor, usable[position + 1], last_same_index)
             # LOW のフレームを飛ばした先が anchor と同じ画面なら、進んだ分が失われるため採用しない
             loses_progress = (
                 result.confidence == "LOW" and WARNING_DUPLICATE in skipping.warnings
@@ -323,17 +333,18 @@ def _stitch(
             if skipping.confidence == "HIGH" and not loses_progress:
                 skipped = f"{WARNING_SKIPPED_PREFIX}{indices[position]}"
                 target = position + 1
+                state.skipped_frames += 1
                 result = replace(
                     skipping, warnings=(*skipping.warnings, WARNING_RECOVERED, skipped)
                 )
         state.transitions.append(result)
         position = target + 1
+        last_same_index = indices[target]
         if WARNING_DUPLICATE in result.warnings:
             state.dedup_frames += 1
-            duplicates += 1
             aliases.append(indices[target])
             continue
-        anchor, duplicates = usable[target], 0
+        anchor = usable[target]
         aliases = [anchor.index]
         if result.confidence == "FAILED" or result.dy is None:
             state.segments.append(
@@ -435,6 +446,7 @@ def serialize_report(report: StitchReport) -> dict[str, Any]:
             "lowConfidenceCount": summary.low_confidence_count,
             "failedCount": summary.failed_count,
             "pageCount": summary.page_count,
+            "skippedFrames": summary.skipped_frames,
         },
         "transitions": [
             {

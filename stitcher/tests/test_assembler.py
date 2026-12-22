@@ -71,12 +71,14 @@ def expected_image(session, placed, height):
     return canvas
 
 
-def fake_estimate(monkeypatch, table):
+def fake_estimate(monkeypatch, table, steps_log=None):
     """(from, to) ごとに (confidence, dy[, warnings]) を返す推定に差し替える。"""
     calls = []
 
     def fake(a, b, planned_dy, *, from_index, to_index, **kwargs):
         calls.append((from_index, to_index))
+        if steps_log is not None:
+            steps_log[(from_index, to_index)] = kwargs["steps"]
         confidence, dy, *warnings = table.get((from_index, to_index), ("HIGH", DY))
         return TransitionResult(
             from_index,
@@ -179,11 +181,14 @@ def test_override_skip(session):
     assert result.report.summary.manual_overrides == 1
 
 
-def test_override_zero_keeps_anchor(session, monkeypatch):
-    calls = fake_estimate(monkeypatch, {})
+def test_override_zero_switches_anchor_to_to_index(session, monkeypatch):
+    steps = {}
+    calls = fake_estimate(monkeypatch, {}, steps)
     result = assemble_session(adjusted(session, override(1, 2, 0)))
     assert used(result) == [[0, 1, 3, 4]]
-    assert (1, 3) in calls
+    assert (2, 3) in calls and (1, 3) not in calls
+    assert steps[(2, 3)] == 1
+    assert [p.y_start for p in result.segments[0].placements] == [0, DY, 2 * DY, 3 * DY]
     assert result.report.summary.dedup_frames == 1
 
 
@@ -225,9 +230,16 @@ def test_override_cannot_be_applied(session, item, missing):
 
 
 @pytest.mark.parametrize("to_index, expected", [(2, [0, 1, 3, 4]), (4, [0, 1, 2, 3])])
-def test_zero_override_to_missing_frame(session, to_index, expected):
+def test_zero_override_to_missing_frame(tmp_path, to_index, expected):
+    # 指定どおり toIndex で画面が動いていないデータを使う（steps は toIndex から数えるため）
+    dys = [DY] * 4
+    dys[to_index - 1] = 0
+    spec = SyntheticSpec(
+        frame_count=5, dys=tuple(dys), content=("bubbles", "photo", "date_separator")
+    )
     item = override(to_index - 1, to_index, 0)
-    result = assemble_session(adjusted(session, item, missing={to_index}))
+    with load_session([generate_synthetic_session(tmp_path, spec)]) as loaded:
+        result = assemble_session(adjusted(loaded, item, missing={to_index}))
     assert used(result) == [expected]
     assert result.report.summary.dedup_frames == 0
     assert result.report.summary.manual_overrides == 1
@@ -342,7 +354,7 @@ def test_report_json(session, monkeypatch, tmp_path):
     assert data["exitCode"] == 0
     assert set(data["summary"]) == {
         "totalFrames", "usedFrames", "dedupFrames", "missingFrames",
-        "manualOverrides", "lowConfidenceCount", "failedCount", "pageCount",
+        "manualOverrides", "lowConfidenceCount", "failedCount", "pageCount", "skippedFrames",
     }  # fmt: skip
     assert set(data["transitions"][0]) == {
         "fromIndex", "toIndex", "dy", "confidence", "score",
@@ -358,3 +370,90 @@ def test_report_json(session, monkeypatch, tmp_path):
     raw = path.read_bytes()
     assert raw.count(b"\r\n") == raw.count(b"\n") > 0
     assert json.loads(raw) == data
+
+
+# --- steps と skippedFrames ---
+
+
+def assert_frame_counts(result, skipped):
+    summary = result.report.summary
+    assert summary.skipped_frames == skipped
+    assert (
+        summary.used_frames
+        + summary.dedup_frames
+        + summary.missing_frames
+        + summary.skipped_frames
+        == summary.total_frames
+    )
+    assert serialize_report(result.report)["summary"]["skippedFrames"] == skipped
+
+
+def test_zero_override_to_missing_frame_keeps_anchor(session, monkeypatch):
+    steps = {}
+    fake_estimate(monkeypatch, {}, steps)
+    result = assemble_session(adjusted(session, override(1, 2, 0), missing={2}))
+    assert steps[(1, 3)] == 1  # 欠損した toIndex までは進んでいない
+    assert_frame_counts(result, 0)
+
+
+@pytest.mark.parametrize(
+    "table, missing, overrides, expected",
+    [
+        # 飛ばし復旧 (0->2) の後に重複 3
+        (
+            {(0, 1): ("LOW", DY), (2, 3): ("HIGH", 0, WARNING_DUPLICATE)},
+            (),
+            (),
+            {(2, 3): 1, (2, 4): 1},
+        ),
+        # 欠損 1 をまたいだ後に重複 3
+        ({(2, 3): ("HIGH", 0, WARNING_DUPLICATE)}, {1}, (), {(0, 2): 2, (2, 4): 1}),
+        # 手動の飛ばしの後に重複 3
+        (
+            {(2, 3): ("HIGH", 0, WARNING_DUPLICATE)},
+            (),
+            (override(0, 2, 2 * DY),),
+            {(2, 3): 1, (2, 4): 1},
+        ),
+        # dy==0 で欠損した toIndex の後に重複 3
+        (
+            {(1, 3): ("HIGH", 0, WARNING_DUPLICATE)},
+            {2},
+            (override(1, 2, 0),),
+            {(1, 3): 1, (1, 4): 1},
+        ),
+    ],
+)
+def test_steps_count_from_last_same_screen(
+    session, monkeypatch, table, missing, overrides, expected
+):
+    steps = {}
+    fake_estimate(monkeypatch, table, steps)
+    assemble_session(adjusted(session, *overrides, missing=missing))
+    assert {pair: steps[pair] for pair in expected} == expected
+
+
+@pytest.mark.parametrize(
+    "table, missing, overrides, skipped",
+    [
+        ({}, (), (), 0),
+        ({(0, 1): ("LOW", DY)}, (), (), 1),  # 復旧で 1 を飛ばす
+        ({}, (), (override(1, 3, 2 * DY),), 1),
+        ({}, (), (override(0, 4, 2 * DY),), 3),
+        ({}, (), (override(0, 3, 0),), 2),
+        ({}, {2}, (override(1, 3, 2 * DY),), 0),  # 間が欠損だけなら飛ばしに数えない
+        ({}, {3}, (override(1, 3, 0),), 1),
+    ],
+)
+def test_frame_counts_add_up(session, monkeypatch, table, missing, overrides, skipped):
+    fake_estimate(monkeypatch, table)
+    result = assemble_session(adjusted(session, *overrides, missing=missing))
+    assert_frame_counts(result, skipped)
+
+
+def test_override_from_duplicate_skips_only_unprocessed(session, monkeypatch):
+    fake_estimate(monkeypatch, {(1, 2): ("HIGH", 0, WARNING_DUPLICATE)})
+    result = assemble_session(adjusted(session, override(2, 4, DY)))
+    assert used(result) == [[0, 1, 4]]
+    assert result.report.summary.dedup_frames == 1
+    assert_frame_counts(result, 1)

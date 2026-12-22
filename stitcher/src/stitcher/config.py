@@ -70,6 +70,12 @@ class StitchConfig:
     page_max_height_ratio: float = 1.3  # 目標高さに対する延長上限
     date_block_min_height_px: int = 35
     date_block_max_height_px: int = 90
+    # 以下は正本に数値がなく、実装時に決めた値
+    break_blank_max_variance: float = 4.0  # 横 1 行の画素分散がこの値以下なら余白とみなす
+    break_padding_px: int = 10  # 余白帯が広いとき、部品との間に残す行数
+    date_block_max_center_ratio: float = 0.05  # 日付区切りの中心ずれの上限（ページ幅に対する比率）
+    date_block_max_width_ratio: float = 0.7  # 日付区切りの幅の上限（ページ幅に対する比率）
+    date_block_min_difference: int = 8  # 背景色との差がこの値を超える画素を日付区切りの一部とみなす
 
     # --- PDF・画像出力（PDF の解像度は session.json の densityDpi を使う） ---
     pdf_compression: PdfCompression = "lossless"

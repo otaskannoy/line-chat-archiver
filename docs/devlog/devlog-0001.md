@@ -748,3 +748,35 @@
 - 主な修正：`clear_max_score=0.1` 超でのマージン・パッチ数不足を `FAILED` 化、スコア `7〜14` の高マージン救済、2 位候補最大 5 件の等倍評価、粗探索分散閾値 `1.0` 分離＋全滅時等倍フォールバック、`steps>=2` 上限 `max(H*0.85, H-128px)`、L-5（`anchor` 同画面最終 index から `steps` 算出）、`StitchConfig` 統合（`OverlapThresholds.from_config`）、`docs/architecture.md` 同期。
 - 全体テスト：`.venv/bin/python -m pytest -q` → `361 passed in 13.69s`（終了コード `0`）。
 - 残制約：吹き出しが極端に少ない画面での範囲外素通り（`steps=1`: LOW 3、`steps=2`: LOW 7 / HIGH 1）、1 ペア処理時間（0.6〜1.4 秒、高速化未対応）、実データ未検証。
+
+## user-20261222-revpr9
+
+- 日時：2026-12-22 22:06 +09:00
+- 担当：ユーザー（統括・記録：Antigravity / Gemini Neon、実装・テスト：Claude Code / Opus 5.6・Sonnet 5.6）
+- テーマ：PR #9 レビュー指摘対応（Muse・gemini-code-assist）完了、全 511 テスト通過
+- 作業識別子：step2-stitcher, pr-d, review
+- 確認した統合先のコミット：`c3b8309`（PR #8 `06af8a2` 上へリベース済み）
+- 前提・参照：[user-20261222-revpr8](#user-20261222-revpr8)、PR [#9](https://github.com/otaskannoy/line-chat-archiver/pull/9)
+- 引継ぎ：PR #9 を `--force-with-lease` push し `/gemini review` を投稿。PR #6（無修正マージ可）・#7・#8・#9 すべてレビュー待ち（未マージ）。
+
+### [FACT] 修正内容と検証結果
+
+- 作業記録：`/tmp/herdr-work/lca/worklog-REV-PR9-ASM.md`（2 分 5 秒）、`/tmp/herdr-work/lca/worklog-REV-PR9-CLI.md`（4 分 32 秒）、`/tmp/herdr-work/lca/worklog-REV-PR9-REG.md`（3 分 8 秒）。
+- `models.py` / `assembler.py`（Sonnet 5.6）：
+  - `dy == 0` 手動指定で `toIndex` が欠損でなければ配置せず `anchor` を `toIndex` へ切替（Muse 低〜中 4）。
+  - `last_same_index` から `steps = max(1, target.index - last_same_index)` を算出（Audit L-5）。
+  - `StitchSummary.skipped_frames` / `report.json` の `skippedFrames` を追加（Muse 低〜中 6）。
+  - `load_base_roi_rgb` を `session._frames_by_index` 辞書引き化（Bot / Audit L9）、`overrides_by_from.pop` を明示 `for` ループ化（Bot）。
+- `config.py` / `pdf_writer.py` / `cli.py` / docs（Opus 5.6）：
+  - 出力先検査を成否確定前・確定後に分割し、使わない出力先の状態で終了コード `2` にならないよう修正（Muse 中 1）。
+  - 出力先同士の入れ子・画像名衝突検出を追加（Muse 中 2）。
+  - `report.json` も一時ファイルで保持し、`.bak` 退避＋逆順復元で「ページ画像 → PDF → `report.json`」確定順を実装（Muse 中 3）。
+  - `abort()` の `try/except OSError/finally` 確実削除（Bot）、`_encode_png_idat` の `list[bytes]` 返却（Bot）。
+  - 改ページ閾値 5 項目を `StitchConfig` へ統合し、`docs/architecture.md`・`docs/session-format.md`（`skippedFrames`・`heightPx`）を同期（Muse 低〜中 5）。
+  - 既存未更新 `seam_*.png` 残存警告（Muse 低 7）、10 vs 40 フレーム `tracemalloc` end-to-end メモリテスト追加（Muse 低 8）。
+- `test_regression.py`（Sonnet 5.6、24 → 29 テスト）：
+  - `used + dedup + missing + skipped == total` 不変条件を全成功・FAILED ケースで確認。
+  - `LOW`-only CLI 実行（終了 `0`＋`--seam-previews`）、単一／分割 ZIP 内 `adjustments.json` 優先順位テストを追加。
+- 不採用判断：`cli.py` での無条件 `except ValueError`（Bot）は内部バグを握りつぶす恐れがあるため不採用とし、`except (StitcherError, OSError)` を維持。
+- 全テスト実行：`.venv/bin/python -m pytest -q` → **`511 passed in 41.13s`**（終了コード `0`、0 failed / 0 skipped）。
+- 残制約：継ぎ目プレビューは復元対象外、置換中の強制終了・電源断時は `.<名前>.<pid>.bak` が残りうる、Windows 上の Python / 実 PDF ビューア / 実データ未検証。

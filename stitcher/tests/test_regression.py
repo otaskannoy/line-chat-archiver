@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 import shutil
 import zipfile
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -61,11 +63,38 @@ def pdf_image_sizes(path: Path) -> list[tuple[int, int]]:
     return sizes
 
 
+def assert_frame_accounting(report: dict) -> None:
+    """全フレームが、使用・重複・欠損・飛ばしのどれか 1 つに数えられていることを確認する。"""
+    summary = report["summary"]
+    keys = ("usedFrames", "dedupFrames", "missingFrames", "skippedFrames")
+    assert sum(summary[key] for key in keys) == summary["totalFrames"], summary
+
+
+def replace_frame(session: Path, index: int, pixels: np.ndarray) -> None:
+    """合成セッションのフレーム画像を差し替え、capture.jsonl のサイズと CRC も合わせる。"""
+    capture = session / "capture.jsonl"
+    rows = [json.loads(line) for line in capture.read_bytes().splitlines()]
+    (row,) = [r for r in rows if r["type"] == "frame" and r["index"] == index]
+    buffer = io.BytesIO()
+    Image.fromarray(pixels).save(buffer, "WEBP", lossless=True)
+    data = buffer.getvalue()
+    (session / row["file"]).write_bytes(data)
+    row["byteSize"], row["crc32"] = len(data), format(zlib.crc32(data), "08x")
+    text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    capture.write_text(text, encoding="utf-8", newline="\r\n")
+
+
+def load_frame(session: Path, index: int) -> np.ndarray:
+    with Image.open(session / "frames" / f"{index:05d}.webp") as image:
+        return np.array(image.convert("RGB"))
+
+
 def assert_success(report: dict, pdf: Path, total_height: int) -> None:
     """正常終了の report と PDF が、互いに矛盾なく全行を出力していることを確認する。"""
     assert report["formatVersion"] == "0.2"
     assert report["exitCode"] == 0
     assert report["summary"]["failedCount"] == 0
+    assert_frame_accounting(report)
     pages = report["pages"]
     assert report["summary"]["pageCount"] == len(pages)
     assert pages[0]["topPx"] == 0
@@ -161,6 +190,7 @@ def test_missing_and_duplicate_frames_are_recovered(tmp_path, damage):
     assert report["summary"]["dedupFrames"] == 1
     assert report["summary"]["totalFrames"] == 9
     assert report["summary"]["usedFrames"] == 7
+    assert report["summary"]["skippedFrames"] == 0
     assert moves(report) == [
         (0, 1, 182),
         (1, 2, 182),
@@ -173,22 +203,137 @@ def test_missing_and_duplicate_frames_are_recovered(tmp_path, damage):
     assert_success(report, output, ROI_H + sum(dys))
 
 
+def test_unrelated_frame_is_skipped_and_counted(tmp_path):
+    # フレーム 3 だけ無関係な画面（通知の全面表示などの模倣）にして、2->4 で復旧させる。
+    # 欠損（6）と重複（7->8）も混ぜて、内訳の 4 項目すべてが 0 でない状態にする
+    dys = (170, 170, 170, 170, 170, 170, 170, 0, 170)
+    session = make_session(tmp_path / "in", dys, missing_indices=frozenset({6}))
+    noise = np.random.default_rng(0).integers(0, 256, load_frame(session, 3).shape, np.uint8)
+    replace_frame(session, 3, noise)
+    output, report_path = tmp_path / "talk.pdf", tmp_path / "report.json"
+
+    assert run([session], output, "--report", report_path) == 0
+
+    report = read_report(report_path)
+    assert moves(report) == [
+        (0, 1, 170),
+        (1, 2, 170),
+        (2, 4, 340),
+        (4, 5, 170),
+        (5, 7, 340),
+        (7, 8, 0),
+        (7, 9, 170),
+    ]
+    assert "skipped_frame:3" in report["transitions"][2]["warnings"]
+    summary = report["summary"]
+    assert [
+        summary[key] for key in ("usedFrames", "dedupFrames", "missingFrames", "skippedFrames")
+    ] == [7, 1, 1, 1]
+    assert_success(report, output, ROI_H + sum(dys))
+
+
+# --- LOW のみ残る場合 ---
+
+
+def make_low_confidence_session(base: Path) -> Path:
+    """両フレームの同じ内容の位置に、絵柄だけが変わる大きなスタンプを重ねる（LOW になる）。"""
+    session = make_session(base, (DY,), content=("bubbles",))
+    for index, top in enumerate((120 + DY, 120)):
+        image = load_frame(session, index)
+        colors = np.random.default_rng(index).integers(0, 256, (8, 8, 3), np.uint8)
+        sticker = colors.repeat(30, axis=0).repeat(20, axis=1)
+        height = min(240, 540 - top)
+        image[top : top + height, 20:180] = sticker[:height]
+        replace_frame(session, index, image)
+    return session
+
+
+@pytest.mark.parametrize("with_previews", [True, False], ids=["previews", "no-previews"])
+def test_low_confidence_only_is_success(tmp_path, capsys, with_previews):
+    session = make_low_confidence_session(tmp_path / "in")
+    out = tmp_path / "out"
+    output, report_path, previews = out / "talk.pdf", out / "report.json", out / "previews"
+    options = ["--report", report_path]
+    if with_previews:
+        options += ["--seam-previews", previews]
+
+    assert run([session], output, *options) == 0
+
+    report = read_report(report_path)
+    assert report["summary"]["lowConfidenceCount"] >= 1
+    assert moves(report) == [(0, 1, DY)]
+    assert_success(report, output, ROI_H + DY)
+    assert "警告: フレーム 0->1 は LOW" in capsys.readouterr().err
+    (transition,) = report["transitions"]
+    assert transition["confidence"] == "LOW"
+    # FAILED 時と違い、draft やプレビューは自動では作らない
+    expected = {"talk.pdf", "report.json"} | ({"previews"} if with_previews else set())
+    assert {path.name for path in out.iterdir()} == expected
+    if with_previews:
+        assert transition["previewFile"] == "seam_00000_00001.png"
+        assert [path.name for path in previews.iterdir()] == [transition["previewFile"]]
+        with Image.open(previews / transition["previewFile"]) as image:
+            assert image.format == "PNG"
+            image.verify()
+    else:
+        assert transition["previewFile"] is None
+
+
+# --- ZIP 内の adjustments.json ---
+
+
+@pytest.mark.parametrize("frames_per_part", [500, 2], ids=["single", "split"])
+def test_adjustments_in_zip_are_used_unless_overridden(tmp_path, frames_per_part):
+    session = make_session(tmp_path / "in", (DY, DY, DY))
+    # どちらが使われたかを区別できるよう、真値とは違う dy を別々の区間に指定する
+    write_adjustments(session / "adjustments.json", (1, 2, 170))
+    external = write_adjustments(tmp_path / "external.json", (2, 3, 190))
+    parts = export_session_to_zips(
+        session,
+        tmp_path / "zips",
+        config=StitchConfig(frames_per_part=frames_per_part),
+        include_adjustments=True,
+    )
+    assert len(parts) == (1 if frames_per_part == 500 else 2)
+    shutil.rmtree(session)  # フォルダ側のファイルを参照していないことを保証する
+
+    cases = [
+        ("inner", [], f"{parts[0].name}:adjustments.json", [(0, 1, DY), (1, 2, 170), (2, 3, DY)]),
+        (
+            "external",
+            ["--adjustments", external],
+            str(external),
+            [(0, 1, DY), (1, 2, DY), (2, 3, 190)],
+        ),
+    ]
+    for name, options, source, expected in cases:
+        output, report_path = tmp_path / name / "talk.pdf", tmp_path / name / "report.json"
+
+        assert run(parts[:1], output, "--report", report_path, *options) == 0, name
+
+        report = read_report(report_path)
+        assert report["adjustmentsSource"] == source
+        assert report["summary"]["manualOverrides"] == 1
+        assert moves(report) == expected
+        assert_success(report, output, ROI_H + sum(dy for _, _, dy in expected))
+
+
 # --- 4. FAILED と手動微調整 ---
 
 
 @pytest.mark.parametrize(
-    ("dys", "override", "fixed_height"),
+    ("dys", "override", "fixed_height", "skipped"),
     [
         # 2->3 の移動量が探索範囲を超える。正しい dy を指定して解決する
-        pytest.param((DY, DY, 420, DY, DY), (2, 3, 420), ROI_H + 4 * DY + 420, id="overshoot"),
+        pytest.param((DY, DY, 420, DY, DY), (2, 3, 420), ROI_H + 4 * DY + 420, 0, id="overshoot"),
         # 2->3 で上方向へ戻る。戻っていた 2 枚を飛ばし、2->5 の正味の移動量を指定して解決する
         pytest.param(
-            (DY, DY, -300, DY, DY, DY), (2, 5, 64), ROI_H + 2 * DY + 64 + DY, id="backward"
+            (DY, DY, -300, DY, DY, DY), (2, 5, 64), ROI_H + 2 * DY + 64 + DY, 2, id="backward"
         ),
     ],
 )
 def test_failed_session_writes_diagnostics_and_is_fixed_by_adjustments(
-    tmp_path, dys, override, fixed_height
+    tmp_path, dys, override, fixed_height, skipped
 ):
     session = make_session(tmp_path / "in", dys)
     before = snapshot(session)
@@ -203,6 +348,7 @@ def test_failed_session_writes_diagnostics_and_is_fixed_by_adjustments(
     report = read_report(out / "talk.report.json")
     assert report["exitCode"] == 1
     assert report["summary"]["failedCount"] >= 1
+    assert_frame_accounting(report)
     failed = [t for t in report["transitions"] if t["confidence"] == "FAILED"]
     assert (2, 3) in [(t["fromIndex"], t["toIndex"]) for t in failed]
     previews = sorted((out / "talk_seams").glob("*.png"))
@@ -219,6 +365,7 @@ def test_failed_session_writes_diagnostics_and_is_fixed_by_adjustments(
     fixed = read_report(report_path)
     assert fixed["adjustmentsSource"] == str(adjustments)
     assert fixed["summary"]["manualOverrides"] == 1
+    assert fixed["summary"]["skippedFrames"] == skipped
     assert override in moves(fixed)
     assert_success(fixed, output, fixed_height)
     assert snapshot(session) == before

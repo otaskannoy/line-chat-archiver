@@ -6,7 +6,8 @@ import io
 import os
 import shutil
 import struct
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
@@ -19,15 +20,39 @@ from stitcher.assembler import AssemblyResult, SegmentPlan, SegmentRenderer
 from stitcher.config import PagesFormat, StitchConfig
 from stitcher.models import LoadedSession, PageSpan
 
-# --- 正本に数値がない改ページの閾値 ---
-_BLANK_ROW_MAX_VARIANCE = 4.0  # 横 1 行の画素分散がこの値以下なら余白とみなす
-_BREAK_PADDING_PX = 10  # 余白帯が広いとき、部品との間に残す行数
-_DATE_BLOCK_MAX_CENTER_OFFSET = 0.05  # 日付区切りの中心ずれの上限（ページ幅に対する比率）
-_DATE_BLOCK_MAX_WIDTH = 0.7  # 日付区切りの幅の上限（ページ幅に対する比率）
-_DATE_BLOCK_MIN_DIFFERENCE = 8  # 余白の色との差がこの値を超える画素をブロックの一部とみなす
-
 # 改ページ位置の探索とページ描画で同じフレームを何度も復号しないための枚数（約 1 ページ分）
 _CACHED_FRAMES = 6
+
+
+# --- 出力の確定 ---
+
+
+def _replace_files(moves: Sequence[tuple[Path, Path]]) -> None:
+    """(一時ファイル, 出力先) を順に置き換える。途中で失敗したら、すべての出力先を元へ戻す。"""
+    for _, target in moves:
+        if target.is_dir():
+            raise IsADirectoryError(f"{target}: 出力ファイルと同じ名前のフォルダがあります")
+    replaced: list[tuple[Path, Path | None]] = []  # (出力先, 退避した元のファイル)
+    try:
+        for temporary, target in moves:
+            backup: Path | None = None
+            if os.path.lexists(target):
+                backup = target.with_name(f".{target.name}.{os.getpid()}.bak")
+                target.replace(backup)
+            replaced.append((target, backup))
+            temporary.replace(target)
+    except BaseException:
+        for target, backup in reversed(replaced):
+            with suppress(OSError):  # 1 つ戻せなくても、残りは戻す
+                if backup is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    backup.replace(target)
+        raise
+    for _, backup in replaced:
+        if backup is not None:
+            with suppress(OSError):  # 出力は確定済みなので、退避ファイルが残っても失敗にしない
+                backup.unlink()
 
 
 # --- PDF ---
@@ -103,13 +128,22 @@ class StreamingPdfWriter:
         self._write_trailer(file)
         file.close()
 
-    def close(self) -> None:
-        """ファイルを完成させて output_path へ置き換える。2 回目以降は何もしない。"""
+    def close(
+        self,
+        *,
+        before: Sequence[tuple[Path, Path]] = (),
+        after: Sequence[tuple[Path, Path]] = (),
+    ) -> None:
+        """ファイルを完成させて output_path へ置き換える。2 回目以降は何もしない。
+
+        before と after には、PDF の前後に一緒に確定する (一時ファイル, 出力先) を渡す。
+        どれか 1 つでも置き換えに失敗した場合は、すべての出力先を元へ戻す。
+        """
         if self._file is None:
             return
         try:
             self.finish()
-            self._temporary.replace(self._path)
+            _replace_files([*before, (self._temporary, self._path), *after])
         except BaseException:
             self.abort()
             raise
@@ -119,9 +153,13 @@ class StreamingPdfWriter:
         """書きかけの一時ファイルを消して終了する。"""
         if self._file is None:
             return
-        self._file.close()
-        self._file = None
-        self._temporary.unlink(missing_ok=True)
+        file, self._file = self._file, None
+        try:
+            file.close()
+        except OSError:
+            pass  # 残りの書き込みに失敗しても、捨てるファイルなので問題ない
+        finally:
+            self._temporary.unlink(missing_ok=True)
 
     def __enter__(self) -> StreamingPdfWriter:
         return self
@@ -180,12 +218,12 @@ def _format_points(value: float) -> bytes:
     return f"{value:.4f}".rstrip("0").rstrip(".").encode("ascii")
 
 
-def _encode_png_idat(image: Image.Image) -> list[memoryview]:
+def _encode_png_idat(image: Image.Image) -> list[bytes]:
     """RGB 画像を PNG にエンコードし、IDAT の中身（連結すると 1 つの zlib 列）を返す。"""
     buffer = io.BytesIO()
     image.save(buffer, "PNG", optimize=False)
     data = buffer.getbuffer()
-    chunks: list[memoryview] = []
+    chunks: list[bytes] = []
     position = 8  # シグネチャの直後
     while position < len(data):
         length, kind = struct.unpack_from(">I4s", data, position)
@@ -195,7 +233,7 @@ def _encode_png_idat(image: Image.Image) -> list[memoryview]:
             if (depth, color_type, interlace) != (8, 2, 0):
                 raise ValueError("PNG が 8bit RGB・インターレースなしになっていません")
         elif kind == b"IDAT":
-            chunks.append(body)
+            chunks.append(bytes(body))
         position += length + 12  # 長さ・種類・CRC の 12 バイトを含む
     return chunks
 
@@ -212,20 +250,28 @@ class _Rows:
     gaps: list[tuple[int, int]]  # 余白が続く範囲 [開始, 終了)
 
     @classmethod
-    def read(cls, read_rows: Callable[[int, int], np.ndarray], top: int, bottom: int) -> _Rows:
+    def read(
+        cls,
+        read_rows: Callable[[int, int], np.ndarray],
+        top: int,
+        bottom: int,
+        config: StitchConfig,
+    ) -> _Rows:
         pixels = read_rows(top, bottom)
         variance = pixels.var(axis=1, dtype=np.float32).mean(axis=1)
-        blank = np.concatenate([[False], variance <= _BLANK_ROW_MAX_VARIANCE, [False]])
+        blank = np.concatenate([[False], variance <= config.break_blank_max_variance, [False]])
         edges = np.flatnonzero(blank[1:] != blank[:-1]) + top
         starts, ends = edges[::2].tolist(), edges[1::2].tolist()
         return cls(top, pixels, list(zip(starts, ends, strict=True)))
 
     def find_break(self, low: int, high: int, target: int, config: StitchConfig) -> int | None:
         """[low, high] で target に最も近い余白の位置を返す。なければ None。"""
+        padding = config.break_padding_px
+        nearest = min(max(target, low), high)
         candidates = [
             (abs(position - target), number, position)
             for number, gap in enumerate(self.gaps)
-            if low <= (position := _position_in_gap(gap, min(max(target, low), high))) <= high
+            if low <= (position := _position_in_gap(gap, nearest, padding)) <= high
         ]
         if not candidates:
             return None
@@ -233,7 +279,7 @@ class _Rows:
         # 直上が日付区切りなら、日付だけがページ末に残らないよう、その上の余白へ移す
         while number > 0 and self._is_date_block(number, config):
             number -= 1
-            position = _position_in_gap(self.gaps[number], position)
+            position = _position_in_gap(self.gaps[number], position, padding)
         return position
 
     def _is_date_block(self, number: int, config: StitchConfig) -> bool:
@@ -244,13 +290,13 @@ class _Rows:
         background = self.pixels[top - 1 - self.top, 0].astype(np.int16)
         block = self.pixels[top - self.top : bottom - self.top].astype(np.int16)
         difference = np.abs(block - background).max(axis=2)
-        columns = np.flatnonzero((difference > _DATE_BLOCK_MIN_DIFFERENCE).any(axis=0))
+        columns = np.flatnonzero((difference > config.date_block_min_difference).any(axis=0))
         if len(columns) == 0:
             return False
         left, right, width = int(columns[0]), int(columns[-1]) + 1, block.shape[1]
         return (
-            right - left <= width * _DATE_BLOCK_MAX_WIDTH
-            and abs(left + right - width) / 2 <= width * _DATE_BLOCK_MAX_CENTER_OFFSET
+            right - left <= width * config.date_block_max_width_ratio
+            and abs(left + right - width) / 2 <= width * config.date_block_max_center_ratio
         )
 
     def weakest_edge(self, low: int, high: int, target: int) -> int:
@@ -261,10 +307,10 @@ class _Rows:
         return int(min(positions, key=lambda position: abs(int(position) - target)))
 
 
-def _position_in_gap(gap: tuple[int, int], target: int) -> int:
+def _position_in_gap(gap: tuple[int, int], target: int, padding_px: int) -> int:
     """余白の中で target に最も近い位置。できるだけ上下の部品から離す。"""
     start, end = gap
-    padding = min((end - start) // 2, _BREAK_PADDING_PX)
+    padding = min((end - start) // 2, padding_px)
     return min(max(target, start + padding), end - padding)
 
 
@@ -304,11 +350,11 @@ def compute_page_breaks(
             near = target + config.page_search_after_px
             far = max(near, top + int(config.page_target_height_px * config.page_max_height_ratio))
             # 改ページ位置の直上にある日付区切りと、その上の余白も見えるように手前から読む
-            margin = config.date_block_max_height_px + 2 * _BREAK_PADDING_PX
+            margin = config.date_block_max_height_px + 2 * config.break_padding_px
             first = max(top, low - margin)
             found: int | None = None
             for limit in (near, far):
-                rows = _Rows.read(read_rows, first, min(limit + 1, height_px))
+                rows = _Rows.read(read_rows, first, min(limit + 1, height_px), config)
                 found = rows.find_break(low, min(limit, height_px - 1), target, config)
                 if found is None and height_px <= limit:
                     found = height_px
@@ -354,16 +400,17 @@ def write_pages_and_pdf(
     draft: bool = False,
     pages_dir: Path | None = None,
     pages_format: PagesFormat | None = None,
-    before_commit: Callable[[tuple[PageSpan, ...]], None] | None = None,
+    before_commit: Callable[[tuple[PageSpan, ...]], Sequence[tuple[Path, Path]]] | None = None,
 ) -> tuple[tuple[PageSpan, ...], list[str]]:
     """全セグメントをページに分けて PDF へ書き出し、(ページ, 警告) を返す。
 
     PageSpan の縦座標は、全セグメントを上から順に並べた通し座標（区切り帯は含まない）。
     draft=True なら結合できなかった継ぎ目の直後のページに区切り帯を付け、pages_dir は無視する。
 
-    全ページの一時ファイルが完成してから、before_commit、ページ画像の移動、PDF の置き換えの順に
-    確定する。before_commit には、PDF と一緒に確定したい出力（report.json など）の書き込みを渡す。
-    それまでに失敗した場合や before_commit が例外を出した場合は、PDF もページ画像も残さない。
+    全ページの一時ファイルが完成してから before_commit を呼ぶ。before_commit は、PDF と一緒に
+    確定したい出力（report.json など）を一時ファイルに書き、(一時ファイル, 出力先) の列を返す。
+    最後にページ画像、PDF、before_commit の出力の順に置き換える。どこで失敗しても、
+    これらの出力先は元の状態に戻す。before_commit が作った一時ファイルは呼び出し側が消す。
     """
     config = config if config is not None else StitchConfig()
     extension = pages_format if pages_format is not None else config.pages_format
@@ -402,22 +449,16 @@ def write_pages_and_pdf(
                 offset += segment.height_px
 
             pdf.finish()
-            names = [_page_name(span.page_number, extension) for span in spans]
+            page_moves: list[tuple[Path, Path]] = []
             if staging is not None and pages_dir is not None:
-                for name in names:
-                    if (pages_dir / name).is_dir():
-                        raise IsADirectoryError(
-                            f"{pages_dir / name}: ページ画像と同じ名前のフォルダがあります"
-                        )
-            if before_commit is not None:
-                before_commit(tuple(spans))
-            if staging is not None and pages_dir is not None:
-                for name in names:
-                    (staging / name).replace(pages_dir / name)
+                names = [_page_name(span.page_number, extension) for span in spans]
+                page_moves = [(staging / name, pages_dir / name) for name in names]
                 if {path.name for path in pages_dir.glob(f"page_*.{extension}")} - set(names):
                     warnings.append(
                         f"{pages_dir}: 今回の出力に含まれない古いページ画像が残っています"
                     )
+            extra_moves = before_commit(tuple(spans)) if before_commit is not None else ()
+            pdf.close(before=page_moves, after=extra_moves)
     finally:
         if staging is not None:
             shutil.rmtree(staging, ignore_errors=True)

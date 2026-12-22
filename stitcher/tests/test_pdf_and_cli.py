@@ -156,6 +156,7 @@ def test_multiple_idat_chunks_are_joined(tmp_path: Path) -> None:
     pixels = np.random.default_rng(0).integers(0, 256, (200, 300, 3), np.uint8)
     chunks = pdf_writer._encode_png_idat(Image.fromarray(pixels))
     assert len(chunks) > 1
+    assert all(type(chunk) is bytes for chunk in chunks)
     with StreamingPdfWriter(tmp_path / "out.pdf", 72) as pdf:
         pdf.add_page(Image.fromarray(pixels))
     ((_, dictionary, stream),) = _pdf_pages(tmp_path / "out.pdf")
@@ -206,6 +207,30 @@ def test_failure_keeps_existing_pdf(tmp_path: Path) -> None:
         pass  # ページなし
     assert path.read_bytes() == b"old"
     assert list(tmp_path.iterdir()) == [path]
+
+
+class _FailingClose(io.BytesIO):
+    def close(self) -> None:
+        super().close()
+        raise OSError("disk full")
+
+
+def test_failing_close_still_removes_temporary_file(tmp_path: Path) -> None:
+    path = tmp_path / "out.pdf"
+    path.write_bytes(b"old")
+    for leave_early in (False, True):
+        pdf = StreamingPdfWriter(path, 420)
+        pdf.add_page(Image.new("RGB", (10, 10)))
+        pdf._file.close()
+        pdf._file = _FailingClose()
+        if leave_early:
+            pdf.abort()  # 元の例外を隠さないよう、クローズの失敗は送出しない
+        else:
+            with pytest.raises(OSError, match="disk full"):
+                pdf.close()
+        assert pdf._file is None
+        assert list(tmp_path.iterdir()) == [path]
+        assert path.read_bytes() == b"old"
 
 
 # --- 改ページ ---
@@ -287,6 +312,25 @@ def test_unbroken_tail_within_limit_is_single_page() -> None:
     assert _breaks(pixels) == ([(0, 390, False)], [])
 
 
+@pytest.mark.parametrize(
+    ("changes", "bottom"),
+    [
+        ({}, 220),
+        ({"break_padding_px": 4}, 226),
+        ({"break_blank_max_variance": 1e9}, 300),
+        ({"date_block_max_width_ratio": 0.3}, 300),
+        ({"date_block_max_center_ratio": 0.01}, 300),
+        ({"date_block_min_difference": 255}, 300),
+    ],
+)
+def test_break_thresholds_come_from_config(changes: dict[str, float], bottom: int) -> None:
+    # 中心が 4px（2%）ずれた、幅 40% の日付区切り
+    pixels = _canvas(540, [(0, 210, 0, 180), (230, 290, 64, 144), (320, 540, 20, 200)])
+    if "break_padding_px" in changes:
+        changes = {**changes, "page_target_height_px": 296}
+    assert _breaks(pixels, replace(SMALL, **changes))[0][0] == (0, bottom, False)
+
+
 def test_default_window_reads_only_around_breaks() -> None:
     pixels = _canvas(20000, [(top, top + 80, 20, 180) for top in range(0, 20000, 100)])
     reads = []
@@ -334,6 +378,33 @@ def test_pages_reproduce_joined_image(tmp_path: Path) -> None:
     for name, page in zip(names, pages, strict=True):
         with Image.open(pages_dir / name) as image:
             np.testing.assert_array_equal(np.asarray(image.convert("RGB")), page)
+
+
+def test_peak_memory_does_not_grow_with_session_length(tmp_path: Path) -> None:
+    def write(frame_count: int) -> tuple[int, int, int]:
+        spec = replace(SPEC, frame_count=frame_count, dys=(182,) * (frame_count - 1))
+        base = tmp_path / str(frame_count)
+        with load_session([generate_synthetic_session(base, spec)]) as session:
+            assembly = assemble_session(session)
+            tracemalloc.start()
+            try:
+                spans, _ = write_pages_and_pdf(
+                    session, assembly, base / "out.pdf", config=SMALL, pages_dir=base / "pages"
+                )
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+        (segment,) = assembly.segments
+        return peak, len(spans), segment.height_px * segment.width_px * 3
+
+    write(2)  # 初回だけの確保を除く
+    # どちらも、描画用に保持するフレーム数の上限（6 枚）を超える長さ
+    few, few_pages, few_bytes = write(10)
+    many, many_pages, many_bytes = write(40)
+    assert many_pages > 3 * few_pages > 6
+    frame_bytes = 270 * 480 * 3
+    assert many_bytes - few_bytes > 10 * frame_bytes
+    assert many - few < frame_bytes
 
 
 def test_failed_page_output_leaves_nothing(
@@ -574,3 +645,165 @@ def test_cli_leaves_no_pdf_when_report_fails(
     assert code == 2
     files = {name: data for name, data in _snapshot(out).items() if "chat_seams" not in name}
     assert files == {"chat.pdf": b"old", "chat.draft.pdf": b"old", "r.json": b"old"}
+
+
+# --- CLI: 出力先の検査 ---
+
+FAILING_DYS = (182, 400, 182)
+
+
+def test_cli_ignores_unused_draft_paths_on_success(tmp_path: Path) -> None:
+    source = generate_synthetic_session(tmp_path / "in", SPEC)
+    out = tmp_path / "out"
+    (out / "chat.draft.pdf").mkdir(parents=True)
+    (out / "chat.report.json").mkdir()
+    (out / "chat_seams").write_text("x", "utf-8")
+    assert main([str(source), "-o", str(out / "chat.pdf")]) == 0
+    assert set(_snapshot(out)) == {"chat.pdf", "chat_seams"}
+
+
+def test_cli_ignores_unused_final_paths_on_failure(tmp_path: Path) -> None:
+    source = generate_synthetic_session(tmp_path / "in", replace(SPEC, dys=FAILING_DYS))
+    out = tmp_path / "out"
+    (out / "chat.pdf").mkdir(parents=True)
+    (out / "pages").write_text("x", "utf-8")
+    code = main([str(source), "-o", str(out / "chat.pdf"), "--pages-dir", str(out / "pages")])
+    assert code == 1
+    assert {"chat.draft.pdf", "chat.report.json", "pages"} <= set(_snapshot(out))
+    assert (out / "pages").read_text("utf-8") == "x"
+
+
+@pytest.mark.parametrize(
+    ("dys", "blocker", "is_directory"),
+    [
+        (SPEC.dys, "chat.pdf", True),
+        (SPEC.dys, "pages", False),
+        (FAILING_DYS, "chat.draft.pdf", True),
+        (FAILING_DYS, "chat.report.json", True),
+        (FAILING_DYS, "chat_seams", False),
+    ],
+)
+def test_cli_rejects_blocked_paths_in_use(
+    tmp_path: Path, dys: tuple[int, ...], blocker: str, is_directory: bool
+) -> None:
+    source = generate_synthetic_session(tmp_path / "in", replace(SPEC, dys=dys))
+    out = tmp_path / "out"
+    out.mkdir()
+    if is_directory:
+        (out / blocker).mkdir()
+    else:
+        (out / blocker).write_text("x", "utf-8")
+    code = main([str(source), "-o", str(out / "chat.pdf"), "--pages-dir", str(out / "pages")])
+    assert code == 2
+    assert [path.name for path in out.rglob("*")] == [blocker]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"--pages-dir": "pages", "--report": "pages/page_0001.webp"},
+        {"--pages-dir": "pages", "--report": "pages/PAGE_0001.WEBP"},
+        {"--pages-dir": "pages", "--report": "pages/page_0001.webp/r.json"},
+        {"--pages-dir": "pages", "-o": "pages/page_0001.webp"},
+        {"--seam-previews": "seams", "--report": "seams/seam_00001_00002.png"},
+        {"--seam-previews": "pages/seams", "--pages-dir": "pages"},
+        {"--seam-previews": "seams", "--pages-dir": "seams/sub/pages"},
+        {"-o": "a.pdf", "--report": "a.pdf/r.json"},
+        {"-o": "a.pdf", "--pages-dir": "a.pdf/pages"},
+    ],
+)
+def test_cli_rejects_nested_outputs(tmp_path: Path, options: dict[str, str]) -> None:
+    source = generate_synthetic_session(tmp_path / "in", SPEC)
+    out = tmp_path / "out"
+    arguments = [
+        text
+        for option, name in {"-o": "chat.pdf", **options}.items()
+        for text in (option, str(out / name))
+    ]
+    assert main([str(source), *arguments]) == 2
+    assert not out.exists()
+
+
+def test_cli_allows_files_beside_pages(tmp_path: Path) -> None:
+    source = generate_synthetic_session(tmp_path / "in", SPEC)
+    out = tmp_path / "out"
+    code = main(
+        [str(source), "-o", str(out / "chat.pdf"), "--report", str(out / "r.json"),
+         "--pages-dir", str(out)]
+    )  # fmt: skip
+    assert code == 0
+    assert set(_snapshot(out)) == {"chat.pdf", "r.json", "page_0001.webp"}
+
+
+def test_cli_failure_never_writes_report_over_final_pdf(tmp_path: Path) -> None:
+    source = generate_synthetic_session(tmp_path / "in", replace(SPEC, dys=FAILING_DYS))
+    pdf = tmp_path / "chat.pdf"
+    pdf.write_bytes(b"old")
+    assert main([str(source), "-o", str(pdf), "--report", str(pdf)]) == 2
+    assert pdf.read_bytes() == b"old"
+
+
+# --- CLI: 確定途中の失敗と警告 ---
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("failing", ["page_0001.webp", "chat.pdf", "r.json"])
+def test_cli_restores_outputs_when_commit_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str, existing: bool
+) -> None:
+    source = generate_synthetic_session(tmp_path / "in", SPEC)
+    out = tmp_path / "out"
+    (out / "pages").mkdir(parents=True)
+    if existing:
+        for name in ("chat.pdf", "r.json", "pages/page_0001.webp"):
+            (out / name).write_bytes(b"old")
+    before = _snapshot(out)
+    replace_file: Callable = Path.replace
+
+    def fail(self: Path, target: Path) -> Path:
+        # 新しい出力への置き換えだけを失敗させ、退避と復元は通す
+        if Path(target).name == failing and self.suffix != ".bak":
+            raise OSError("locked")
+        return replace_file(self, target)
+
+    monkeypatch.setattr(Path, "replace", fail)
+    code = main(
+        [str(source), "-o", str(out / "chat.pdf"), "--report", str(out / "r.json"),
+         "--pages-dir", str(out / "pages")]
+    )  # fmt: skip
+    assert code == 2
+    assert _snapshot(out) == before
+
+
+def test_cli_overwrites_previous_outputs(tmp_path: Path) -> None:
+    source = generate_synthetic_session(tmp_path / "in", SPEC)
+    out = tmp_path / "out"
+    arguments = [str(source), "-o", str(out / "chat.pdf"), "--report", str(out / "r.json"),
+                 "--pages-dir", str(out / "pages")]  # fmt: skip
+    assert main(arguments) == 0
+    first = _snapshot(out)
+    for name in first:
+        (out / name).write_bytes(b"old")
+    assert main(arguments) == 0
+    second = _snapshot(out)
+    assert set(second) == set(first)  # 退避ファイルも残らない
+    assert second["chat.pdf"] == first["chat.pdf"]
+    assert b"old" not in second.values()
+
+
+@pytest.mark.parametrize("dys", [SPEC.dys, FAILING_DYS])
+def test_cli_warns_about_stale_seam_previews(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], dys: tuple[int, ...]
+) -> None:
+    source = generate_synthetic_session(tmp_path / "in", replace(SPEC, dys=dys))
+    seams = tmp_path / "seams"
+    arguments = [str(source), "-o", str(tmp_path / "chat.pdf"), "--seam-previews", str(seams)]
+    message = "古い継ぎ目プレビューが残っています"
+    for _ in range(2):  # 同じ名前で上書きしただけなら警告しない
+        main(arguments)
+        assert message not in capsys.readouterr().err
+    seams.mkdir(exist_ok=True)
+    (seams / "seam_00090_00091.png").write_bytes(b"old")
+    main(arguments)
+    assert message in capsys.readouterr().err
+    assert (seams / "seam_00090_00091.png").read_bytes() == b"old"
