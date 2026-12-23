@@ -927,3 +927,29 @@
 - `P0-10` 消灯防止：停止ボタンとは分離し、**撮影中のみ `VISIBLE` かつ完全透明な 1×1 px 専用オーバーレイへ `FLAG_KEEP_SCREEN_ON` を常駐**（一時停止時は削除して自動ロック許容）。
 - `P0-6` スクロール方式：**`continueStroke()` 分割（400ms ドラッグ＋120ms 保持）**。
 - `P0-2` 写り込み対策：ROI 外配置＋撮影直前 `INVISIBLE` 化。`P0-3` 輝度最小化は省電力オプションとして採用可。
+
+## user-20261223-prs1a
+
+- 日時：2026-12-23 21:03 +09:00
+- 担当：ユーザー（統括・ビルド・互換検証・記録：Antigravity / Gemini Neon、`S1-5`：Claude Code / Opus 5.6、`S1-3`/`S1-6`・監査：Claude Code / Sonnet 5.6、`S1-7` ZIP：Claude Code / Sonnet 5.6）
+- テーマ：Step 1 PR-S1A（`S1-3`/`S1-5`/`S1-6`/`S1-7` 純粋ロジック・永続化・分割 ZIP）完了と Kotlin↔Python 相互互換確認
+- 作業識別子：step1-android, s1-3, s1-5, s1-6, s1-7, pr-s1a
+- 確認した統合先のコミット：`e6e6045`（`main` → `feat/s1-core-logic`）
+- 前提・参照：[user-20261223-p0done](#user-20261223-p0done)、[docs/session-format.md](../session-format.md)
+- 引継ぎ：PR-S1A 作成（未マージ）。続けて PR-S1B（`S1-1` `OverlayController`、`S1-4` 撮影ループ、`S1-2`+`S1-7` SAF UI）を分岐実装する。
+
+### [FACT] 実装・ビルド・相互互換結果
+
+- 作業記録：`worklog-S1A-PERSIST.md`（Opus 5.6、5 分 16 秒）、`worklog-S1A-SCROLL.md`（Sonnet 5.6、1 分 12 秒）、`worklog-S1A-ZIP.md`（Sonnet 5.6、1 分 29 秒）。
+- 初回 Gradle ビルドは `assembleDebug` 成功、`FramePersistenceTest.kt` の 2 行（Android `org.json` 非対応の `keySet()` / `similar()`）を Opus 5.6 が 39 秒で修正。
+- 再ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 33s`**、JUnit XML **`TOTAL: tests=68, failures=0, errors=0, skipped=0`**（`BottomDetectorTest`: 9、`FramePersistenceTest`: 22、`RoiPrefsTest`: 10、`ScrollDispatcherTest`: 4、`ZipExporterTest`: 7、`Phase0MathTest`: 12、`Phase0ProbeLoggerTest`: 4）。
+- **Kotlin ↔ Python 実データ相互互換検証**：Windows JDK 25 でコンパイル済み `FramePersistence`・`ZipExporter` を実行して `samples/minimal_v02` 画像 4 枚を書き出し、WSL2 Python `stitcher.session_loader.load_session` で読み込み：
+  - `folder`: `frames=4, events=2, manifests=0, missing=0, warnings=0`
+  - `single_zip`: `frames=4, events=2, manifests=1, missing=0, warnings=0`
+  - `split_zip_auto`: `frames=4, events=2, manifests=2, missing=0, warnings=0`
+
+### [OPEN] 監査（`worklog-AUDIT-S1A.md`：重大 0 / 中 2 / 軽微 8）のフォロー項目
+
+- 注：`ScrollDispatcher`/`BottomDetector`/`ResourceMonitor` は `w6:p3` 自身の実装のため自己点検扱い。
+- 中 1：`FramePersistence.writeFrame` へ `meta` 照合（`cropRect` 画面内＆`baseRoi` 包含、`imageFormat` 一致）を追加するとさらに堅牢。
+- 中 2：`ZipExporter.writePartToStream` にも一時停止状態のチェックを追加する（`S1-2` 結合時に必須対応予定）。
