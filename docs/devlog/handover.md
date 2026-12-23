@@ -1,11 +1,11 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-23
-- 反映済み位置：[user-20261223-iss510（PR #6〜#9 マージ・Android 環境・Issue #5/#10 反映）](devlog-0001.md#user-20261223-iss510)
+- 反映済み位置：[user-20261223-revpr11（PR #11 レビュー対応・Pixel 7 更新）](devlog-0001.md#user-20261223-revpr11)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
 
-- `step2-stitcher`: **完了。全 4 PR（#6〜#9）マージ済み**（`main` `e26e7be`、全テスト `511 passed`、Muse 再レビュー通過）。軽微残件（`LoadedSession` 公開メソッド化、`.bak`/一時ファイル衝突回避、ローダ 0 フレーム検証、速度評価等）は非ブロッカー。
-- `phase0`: Windows Android Studio（`2026.2.3.7`）・SDK 35・JDK `25.0.4.1`・`adb`・Pixel 7 接続確認済み。Issue [#5](https://github.com/otaskannoy/line-chat-archiver/issues/5) を `P0-10` として計画へ反映済み（全 10 項目）。次は `P0-0`（`android/` 共通骨格＋`probe`）へ着手可能。[反映記録](devlog-0001.md#user-20261223-iss510)
-- `ops`: Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10) の `herdr agent prompt` 単独コマンド運用を `AGENTS.md` へ反映済み（実運用での許可確認なし確認待ち）。
+- `step2-stitcher`: **完了。全 4 PR（#6〜#9）マージ済み**（`main` `e26e7be`、全テスト `511 passed`）。軽微残件は非ブロッカー。
+- `phase0`: **`P0-0` 完了・PR [#11](https://github.com/otaskannoy/line-chat-archiver/pull/11) レビュー対応済み（未マージ）**（`26 passed`、Pixel 7 最新 APK 導入済み、`/gemini review` 投稿済み）。次はユーザーによる `P0-1`〜`P0-10` 実機計測。[対応記録](devlog-0001.md#user-20261223-revpr11)
+- `ops`: Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10) の単独 `herdr agent prompt` 運用を `P0-0` の 5 指示で実運用確認済み（Allow 規則 `command(herdr *)` 設定後にクローズ判断）。

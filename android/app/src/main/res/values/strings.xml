@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LINE Chat Archiver</string>
+    <string name="accessibility_service_label">LINE Chat Archiver 撮影サービス</string>
+    <string name="accessibility_service_description">自分のトーク画面を自動スクロールしながらスクリーンショットを撮影し、端末内に保存するためのサービスです。画面のテキスト情報は取得しません。</string>
+
+    <string name="section_service">アクセシビリティサービス</string>
+    <string name="service_status_connected">状態: 有効（接続済み）</string>
+    <string name="service_status_enabled_not_connected">状態: 設定は有効ですが未接続です。続く場合は設定で一度オフにしてからオンにしてください。</string>
+    <string name="service_status_disabled">状態: 無効。下のボタンから設定を開き、「LINE Chat Archiver 撮影サービス」をオンにしてください。</string>
+    <string name="open_accessibility_settings">アクセシビリティ設定を開く</string>
+
+    <string name="section_restricted">制限付き設定の解除（Android 13 以降）</string>
+    <string name="restricted_guide">APK から直接導入した場合、サービスをオンにできないことがあります。\n1. アクセシビリティ設定で一度オンを試し、「制限付き設定」の表示を確認して閉じる\n2. 下のボタンでアプリ情報を開く\n3. 右上のメニューから「制限付き設定を許可」を選ぶ\n4. アクセシビリティ設定に戻ってオンにする\n※ 表記や手順は端末により異なります（P0-5 で確認）。</string>
+    <string name="open_app_details">アプリ情報を開く</string>
+
+    <string name="section_silent">サイレントモード推奨</string>
+    <string name="silent_guide">撮影中の通知は画像に写り込みます。撮影前にサイレントモードをオンにし、通知のポップアップが出ない状態にしてください。</string>
+
+    <string name="section_probe">Phase 0 計測</string>
+    <string name="show_probe_overlay">Phase 0 計測オーバーレイを表示</string>
+    <string name="hide_probe_overlay">Phase 0 計測オーバーレイを非表示</string>
+    <string name="probe_requires_service">計測オーバーレイを使うには、先にアクセシビリティサービスを有効にしてください。</string>
+    <string name="probe_ready">表示後に対象の画面へ切り替え、計測パネルから各項目を実行してください。</string>
+
+    <string name="section_screen">画面・ROI 情報</string>
+    <string name="screen_info">画面: %1$d × %2$d px / %3$d dpi\nbaseRoi: %4$s\ncaptureRoi: %5$s\nplannedDy: %6$d px</string>
+    <string name="roi_format">[%1$d, %2$d) × [%3$d, %4$d)（%5$d × %6$d）</string>
+
+    <string name="section_adb">adb pull 確認（P0-4）</string>
+    <string name="write_adb_test_file">ダミーファイルを書き出す</string>
+    <string name="adb_test_path">出力先: %1$s</string>
+    <string name="adb_test_written">書き出し完了（%1$d bytes）\n%2$s</string>
+    <string name="adb_test_failed">書き出し失敗: %1$s</string>
+    <string name="external_dir_unavailable">外部ストレージを利用できません</string>
+
+    <string name="section_logs">直近の計測ログ</string>
+    <string name="refresh_logs">ログ更新</string>
+    <string name="logs_empty">ログはまだありません。</string>
+
+    <string name="settings_open_failed">設定画面を開けませんでした。端末の設定アプリから開いてください。</string>
+</resources>

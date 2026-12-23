@@ -130,7 +130,7 @@
 
 ### 準備と人間／LLM の作業境界
 
-- [ ] `P0-0` `[Main]`: `android/` 共通 Gradle 骨格と `probe` パッケージの作成
+- [x] `P0-0` `[Main]`: `android/` 共通 Gradle 骨格と `probe` パッケージの作成
   - 本番共通のプロジェクト設定（`io.github.otaskannoy.linechatarchiver`, `minSdk 30`）を作成し、`probe` サブパッケージに `P0-1`〜`P0-10` 計測用パネルと構造化 `Logcat`（タグ `Phase0Probe`）を実装する。
   - `[Human]` 向けに Windows 側 Android Studio でのビルド・実機導入手順、`adb.exe logcat -s Phase0Probe` コマンド、10 項目の計測チェックリストを提示する。
 - 実機操作 `[Human]` → ログ解析・記録 `[Main]`:

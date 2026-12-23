@@ -832,3 +832,46 @@
 - **Issue #10**（[AGENTS.md](../../AGENTS.md)）：長い指示は編集ツールで `/tmp/herdr-work/lca/req-<ID>.txt` 等へ書き（Python リダイレクト・ヒアドキュメント禁止）、指示送信は `herdr agent prompt <pane_id> "<ファイルパス> を読んで指示どおり実行してください" --wait --timeout <ms>` をコマンド置換・リダイレクト・連結なしの単独コマンドで統一（`herdr agent prompt` 非対応環境のみ `pane send-text`＋`send-keys enter`）。
 - **Issue #5**（[architecture.md](../architecture.md)・[plan.md](../plan.md)）：Phase 0 に **`P0-10`（撮影中の画面タイムアウト・自動ロック防止、`FLAG_KEEP_SCREEN_ON`）** を追加（全 10 項目）。`plan.md` 第 4 節の Step 2 状態も「完了（PR #6〜#9 マージ済み、`511 passed`）」へ同期し、`S1-1`・`S1-7` へ `P0-10` 参照を補足。
 - 実運用確認（Issue #10）と Pixel 7 実機確認（Issue #5）は後続の `P0-0`・Phase 0 実行時に確認する。
+
+## user-20261223-p00app
+
+- 日時：2026-12-23 19:48 +09:00
+- 担当：ユーザー（統括・ビルド・記録：Antigravity / Gemini Neon、CORE 実装：Claude Code / Opus 5.6、PROBE 実装・監査修正：Claude Code / Sonnet 5.6、テスト・README・独立監査：Claude Code / Sonnet 5.6）
+- テーマ：`P0-0`（`android/` 共通 Gradle 骨格＋`probe/` `P0-1`〜`P0-10`）実装・監査・Pixel 7 導入完了、Issue #10 実運用確認
+- 作業識別子：phase0, p0-0, ops, issue-5, issue-10
+- 確認した統合先のコミット：`b540f07`（`main` → `feat/p0-0-android-probe`）
+- 前提・参照：[user-20261223-iss510](#user-20261223-iss510)、[docs/plan.md](../plan.md)
+- 引継ぎ：PR 作成済み（未マージ）。次はユーザーが Pixel 7 上で `P0-1`〜`P0-10` を実測し、`Phase0Probe` ログと目視結果を共有する。
+
+### [FACT] `P0-0` 実装・ビルド・実機導入結果
+
+- Gradle / AGP 構成：**Gradle `9.9.4` + AGP `9.5.3`（Kotlin 内蔵）+ OpenJDK `25.0.4.1`**、`minSdk=30` / `compileSdk=35` / `targetSdk=35`、外部 CV ライブラリ／Compose／AndroidX なし（`canRetrieveWindowContent="false"`、`allowBackup="false"`）。
+- 3 並列作成（作業記録）：`worklog-P0-0-CORE.md`（Opus 5.6、2 分 21 秒）、`worklog-P0-0-PROBE.md`（Sonnet 5.6、2 分 48 秒）、`worklog-P0-0-TESTS.md`（Sonnet 5.6、1 分 20 秒）。
+- 初回 Windows ビルド：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 52s`（41 タスク、コンパイルエラー 0、`22 passed, 0 failed`）。
+- 独立監査（`worklog-AUDIT-P0-0.md`、Sonnet 5.6、1 分 31 秒）：**重大 0 / 中 5 / 軽微 7**。`HardwareBuffer`/`Bitmap` リーク・外部 CV 混入・個人情報ログ・復元漏れはいずれも問題なし。
+- 中 5 件修正（`worklog-FIX-P0-0-PROBE.md`、Sonnet 5.6、46 秒）：`P0-9` WebP `quality` 0/50/100 計測、待機中 `BASE_FLAGS` から `FLAG_KEEP_SCREEN_ON` 除外、`P0-10` 実行中の `SCREEN_OFF`/`SCREEN_ON`/`USER_PRESENT` 受信＋`deltaMs`、`P0-3` 通常輝度 2 枚対照差分、`P0-6` `completed=false` 無効除外＋`bestSad`。
+- 再ビルド・再インストール：`BUILD SUCCESSFUL in 31s`、JUnit `TOTAL: tests=22, failures=0, errors=0, skipped=0`、Pixel 7（Android 17 / API 37・1080×2400）へ `Performing Streamed Install / Success`（端末シリアル番号非記載）。
+
+### [FACT] Issue #10（`herdr agent prompt` 単独コマンド運用）の実運用確認
+
+- 今回の 5 回のワーカー指示出し（`P0-0-CORE`, `P0-0-PROBE`, `P0-0-TESTS`, `AUDIT-P0-0`, `FIX-P0-0-PROBE`）をすべて `write_file`＋コマンド置換・リダイレクト・連結なしの単独 `herdr agent prompt` コマンドで実行し、全件正常完了した。
+- 既知の軽微事項・注意：`android.useAndroidX=false` 非推奨警告（AGP 10 削除予定）、`AUDIT-P0-0` 軽微 7 件、`P0-10` 2 引数 `registerReceiver` の実機確認、`P0-4` Release 署名 APK 準備、`adb install` 時の Play プロテクト確認（開発者向けオプション「USB 経由でインストールされたアプリを確認する」で制御可能）。
+
+## user-20261223-revpr11
+
+- 日時：2026-12-23 19:58 +09:00
+- 担当：ユーザー（統括・ビルド・記録：Antigravity / Gemini Neon、修正：Claude Code / Opus 5.6・Sonnet 5.6×2）
+- テーマ：PR #11 レビュー指摘対応（Muse Major 1・Medium 4・Low 7、Bot 3 件）と Pixel 7 再導入
+- 作業識別子：phase0, p0-0, review
+- 確認した統合先のコミット：`ec16a29`（`feat/p0-0-android-probe`）
+- 前提・参照：[user-20261223-p00app](#user-20261223-p00app)、PR [#11](https://github.com/otaskannoy/line-chat-archiver/pull/11)
+- 引継ぎ：PR #11 を push し `/gemini review` を投稿済み（未マージ）。Pixel 7 には最新版 Debug APK が導入済みのため、そのまま `P0-1`〜`P0-10` 実機計測を開始可能。
+
+### [FACT] 修正内容と検証結果
+
+- 作業記録：`worklog-REV-PR11-CORE.md`（Opus 5.6、22 秒）、`worklog-REV-PR11-PROBE.md`（Sonnet 5.6、39 秒）、`worklog-REV-PR11-DOCSTEST.md`（Sonnet 5.6、46 秒）。
+- `MainActivity.kt` / `CaptureAccessibilityService.kt`：`openSettings` で `SecurityException` を含む `Exception` を捕捉（Bot #2）、`takeScreenshot` 呼び出しを `try/catch (IllegalStateException)` で保護し例外型名のみログ出力（Bot #3）。
+- `Phase0ProbeController.kt`：`BASE_FLAGS` に `FLAG_NOT_TOUCH_MODAL` を明示（Muse Major #1。注：Android 仕様上 `FLAG_NOT_FOCUSABLE` は同フラグを暗黙包含する旨も記録）、`hide()` の `removeView` で `IllegalArgumentException` 捕捉（Bot #1）、`P0-10` に `INVIS` 3 モード（`NONE` / `BLINK` / `ALWAYS` 60 秒自動復帰、Muse Medium #2）、`P0-6` を各方式 5 回交互計 10 回へ増強（Muse Medium #3）、`P0-9` で `full`＋`captureRoi` 切り出しの両方計測・`runsMs` 出力（Muse Medium #5）、`runP03` の `params == null` 終了・ドラッグ画面内クランプ・`fail()` 例外型名化（Muse Low）。
+- `Phase0ProbeLogger.kt` / テスト / `android/README.md`：非有限 Float/Double の `JSONObject.NULL` 変換、非有限値・200 行上限・空/フラット配列テスト追加、個人 Windows パス除去、`P0-1`/`P0-3`/`P0-6`/`P0-9`/`P0-10` の計測前提・目視確認手順を追記。
+- `gradle-wrapper.properties`：Gradle 9.9.4 公式 `distributionSha256Sum` を追加。
+- ビルド・テスト・実機：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 41s`、JUnit `TOTAL: tests=26, failures=0, errors=0, skipped=0`（22 → 26）、Pixel 7 `adb.exe install -r` → `Success`。
