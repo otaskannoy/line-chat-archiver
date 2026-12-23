@@ -37,6 +37,12 @@ line-chat-archiver/
 - 改行コードは `.gitattributes` に従い、基本 **CRLF（UTF-8）**、`gradlew`・`*.sh` は **LF** とし、ファイル内で混在させない。
 - **PR 更新時のレビュー依頼**: Pull Request のブランチへ新規コミットを push して PR を更新したときは、PR コメントに単独行で `/gemini review` を付けてコードレビューをトリガーする。
 
+## 並列オーケストレーション（herdr）運用
+
+- **長い指示の受け渡し**: 他ペインへの長い指示は編集ツール（`write_file` 等）でリポジトリ外の一時ファイル（例：`/tmp/herdr-work/lca/req-<ID>.txt`）へ書く。`python3 -c ... > file` のような Python リダイレクトやヒアドキュメントで指示ファイルを作らない。
+- **指示送信コマンドの統一**: 単独コマンドとして `herdr agent prompt <pane_id> "<ファイルパス> を読んで指示どおり実行してください" --wait --timeout <ms>` を実行する。コマンド置換（`$(...)`）・リダイレクト（`>`）・シェル連結（`;` / `&&`）を混ぜない（`command(herdr *)` のプレフィックス一致で許可確認なしに実行できるようにするため）。`herdr agent prompt` 非対応環境のみ、`herdr pane send-text <pane_id> "<短文>"` → 短い待機 → `herdr pane send-keys <pane_id> enter` へフォールバックする。
+- **編集範囲と作業記録の分離**: 並列ワーカー同士で編集対象ファイルを完全分離し、各ワーカーは専用作業記録（`/tmp/herdr-work/lca/worklog-<ID>.md`）へ結果を出力する。共有ファイル（`docs/devlog/`・`docs/plan.md`）の更新と Git 書き込み操作はオーケストレーター単独で行う。
+
 ## 厳守・禁止事項
 
 - 実 LINE キャプチャ画像、セッションデータ、出力 PDF、個人情報・認証情報を Git に入れず、開発ログにも記載せず、外部 LLM へ送信しない。テストには `samples/` の合成ダミーデータのみを使う。

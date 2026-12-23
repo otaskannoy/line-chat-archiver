@@ -810,3 +810,25 @@
 - 範囲外素通りの残存（約 0.4%）があるため、実データでは `report.json` の LOW 継ぎ目を目視確認する運用にする。
 - 重なり推定は約 0.95 秒/ペアで 1000 フレーム約 16 分超。Step 3 までに高速化するか許容するか決める。
 - 実 PDF ビューアでの表示確認と Windows 上の Python 実行は未確認。
+
+## user-20261223-iss510
+
+- 日時：2026-12-23 19:33 +09:00
+- 担当：ユーザー（統括・編集・記録：Antigravity / Gemini Neon）
+- テーマ：PR #6〜#9 マージ完了、Windows Android 環境・実機接続確認、Issue #5・#10 のドキュメント反映
+- 作業識別子：step2-stitcher, phase0, ops, issue-5, issue-10
+- 確認した統合先のコミット：`e26e7be`（`main`、PR #6〜#9 マージ済み）
+- 前提・参照：[muse-20261222-cautions](#muse-20261222-cautions)、Issue [#5](https://github.com/otaskannoy/line-chat-archiver/issues/5)、Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10)
+- 引継ぎ：Issue #5・#10 とも完了条件（実機確認／実運用での許可確認なし確認）未達のため OPEN のまま維持。次は `P0-0`（`android/` 共通 Gradle 骨格＋`P0-1`〜`P0-10` 計測パネル）へ着手可能。
+
+### [FACT] Step 2 マージ・Windows Android 環境準備
+
+- PR [#6](https://github.com/otaskannoy/line-chat-archiver/pull/6)（`efc8164`）・[#7](https://github.com/otaskannoy/line-chat-archiver/pull/7)（`60e7dcd`）・[#8](https://github.com/otaskannoy/line-chat-archiver/pull/8)（`fab0580`）・[#9](https://github.com/otaskannoy/line-chat-archiver/pull/9)（`e26e7be`）をすべて Merge commit で `main` へマージ済み（全体テスト `511 passed in 41.13s`、Muse 再レビュー通過）。
+- Windows 側へ Android Studio `2026.2.3.7`、SDK（`platforms;android-35`・`build-tools;35.0.1`・`platform-tools` 37.0.3・`cmdline-tools;latest`）、同梱 JDK（OpenJDK `25.0.4.1`）を導入し、`ANDROID_HOME`・`JAVA_HOME`・`Path` を設定済み。
+- Pixel 7 実機の USB デバッグ接続（`adb devices` → `device` 認識）を確認済み（シリアル番号は非記載）。
+
+### [DECISION] Issue #10・Issue #5 の反映
+
+- **Issue #10**（[AGENTS.md](../../AGENTS.md)）：長い指示は編集ツールで `/tmp/herdr-work/lca/req-<ID>.txt` 等へ書き（Python リダイレクト・ヒアドキュメント禁止）、指示送信は `herdr agent prompt <pane_id> "<ファイルパス> を読んで指示どおり実行してください" --wait --timeout <ms>` をコマンド置換・リダイレクト・連結なしの単独コマンドで統一（`herdr agent prompt` 非対応環境のみ `pane send-text`＋`send-keys enter`）。
+- **Issue #5**（[architecture.md](../architecture.md)・[plan.md](../plan.md)）：Phase 0 に **`P0-10`（撮影中の画面タイムアウト・自動ロック防止、`FLAG_KEEP_SCREEN_ON`）** を追加（全 10 項目）。`plan.md` 第 4 節の Step 2 状態も「完了（PR #6〜#9 マージ済み、`511 passed`）」へ同期し、`S1-1`・`S1-7` へ `P0-10` 参照を補足。
+- 実運用確認（Issue #10）と Pixel 7 実機確認（Issue #5）は後続の `P0-0`・Phase 0 実行時に確認する。

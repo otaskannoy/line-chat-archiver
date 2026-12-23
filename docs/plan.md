@@ -115,14 +115,14 @@
     - `BottomDetector`: `cropRect` 基準の `baseRoi` 中央 70% 切り出し・再利用バッファでの 64×128 グレースケール MAD 判定（再開アンカー除外対応）
     - `ZipExporter`: 無圧縮（`STORE`）ZIP 生成・500 フレーム分割（`part001.zip` にメタデータ一式＋先頭チャンク、`part002.zip` 以降はフレームのみ、全パートに `export/partNNN.json` マニフェスト）＋SAF 保存／共有。一時停止中のみ実行可
   - `io.github.otaskannoy.linechatarchiver.probe`（Phase 0 専用隔離パッケージ）
-    - `Phase0ProbeController`: `P0-1`〜`P0-9` の個別計測トリガーと構造化 `Logcat`（タグ `Phase0Probe`）出力。本体コードと混ぜず、Phase 0 完了後に隔離または削除できる構成にする。
+    - `Phase0ProbeController`: `P0-1`〜`P0-10` の個別計測トリガーと構造化 `Logcat`（タグ `Phase0Probe`）出力。本体コードと混ぜず、Phase 0 完了後に隔離または削除できる構成にする。
 
 ## 4. マイルストーンと合格条件
 
 | フェーズ | 状態 | 主な成果物 | 合格条件・完了条件 | 依存 |
 | --- | --- | --- | --- | --- |
-| Phase 0 | 未着手（着手可） | `android/` 共通骨格＋`probe` パッケージ、実測ログ | 9 項目すべての実測値・判断結果を `devlog-0001.md` に記録し、第 7 節の確定表をすべて埋める | なし |
-| Step 2（先行） | 未着手（着手可） | `samples/minimal_v02/`、`stitcher/` 全機能・テスト | 合成データ（フォルダ/単一ZIP/分割ZIP）で継ぎ目ズレ 0 件、可変長 PDF・`report.json`・継ぎ目プレビュー・不正入力拒否が全件通る | なし |
+| Phase 0 | 未着手（着手可） | `android/` 共通骨格＋`probe` パッケージ、実測ログ | 10 項目すべての実測値・判断結果を `devlog-0001.md` に記録し、第 7 節の確定表をすべて埋める | なし |
+| Step 2（先行） | 完了（PR #6〜#9 マージ済み、`511 passed`） | `samples/minimal_v02/`、`stitcher/` 全機能・テスト | 合成データ（フォルダ/単一ZIP/分割ZIP）で継ぎ目ズレ 0 件、可変長 PDF・`report.json`・継ぎ目プレビュー・不正入力拒否が全件通る | なし |
 | Step 1 | 未着手（Phase 0 待ち） | `android/` 最小撮影ロガー | 実機 LINE で ROI ガイド線合わせ後 30 フレーム以上を誤爆・メモリリークなく撮影、最下部で自動一時停止、`adb pull` または分割対応 ZIP で転送できる | Phase 0 |
 | Step 3 | 未着手（Step 1・2 待ち） | 再開フロー・統合確認 | 数百フレーム完走、中断/クラッシュ再開（`full` アンカー＋最下部カウント除外）、プレビュー目視からの `adjustments.json` 微調整、PDF 出力が機能する | Step 1, Step 2 |
 
@@ -131,13 +131,13 @@
 ### 準備と人間／LLM の作業境界
 
 - [ ] `P0-0` `[Main]`: `android/` 共通 Gradle 骨格と `probe` パッケージの作成
-  - 本番共通のプロジェクト設定（`io.github.otaskannoy.linechatarchiver`, `minSdk 30`）を作成し、`probe` サブパッケージに `P0-1`〜`P0-9` 計測用パネルと構造化 `Logcat`（タグ `Phase0Probe`）を実装する。
-  - `[Human]` 向けに Windows 側 Android Studio でのビルド・実機導入手順、`adb.exe logcat -s Phase0Probe` コマンド、9 項目の計測チェックリストを提示する。
+  - 本番共通のプロジェクト設定（`io.github.otaskannoy.linechatarchiver`, `minSdk 30`）を作成し、`probe` サブパッケージに `P0-1`〜`P0-10` 計測用パネルと構造化 `Logcat`（タグ `Phase0Probe`）を実装する。
+  - `[Human]` 向けに Windows 側 Android Studio でのビルド・実機導入手順、`adb.exe logcat -s Phase0Probe` コマンド、10 項目の計測チェックリストを提示する。
 - 実機操作 `[Human]` → ログ解析・記録 `[Main]`:
-  - `[Human]` が実機で `P0-1`〜`P0-9` を動かし、`Phase0Probe` ログと目視結果（誤タップ有無・写り込み等）を共有する。
+  - `[Human]` が実機で `P0-1`〜`P0-10` を動かし、`Phase0Probe` ログと目視結果（誤タップ有無・写り込み等）を共有する。
   - `[Main]` が結果を整理して [devlog-0001.md](devlog/devlog-0001.md) に `[FACT]` 記録し、第 7 節の確定表を更新する。
 
-### 実機計測（9 項目）
+### 実機計測（10 項目）
 
 | ID | 項目 | 担当 | 確認内容 | 判断基準（[architecture.md](architecture.md) 準拠） |
 | --- | --- | --- | --- | --- |
@@ -150,6 +150,7 @@
 | `P0-7` | 誤タップ・長押し誤爆 | `[Human]+[Main]` | 画面中央 X=50% 開始での写真・リンク・スタンプ誤タップ、長押しメニュー誤爆 | 誤爆が 1 回でも起きれば開始座標・ドラッグ時間・回避策を見直す |
 | `P0-8` | 日付バッジ・追加読込 | `[Human]+[Main]` | フローティング日付バッジの消滅時間、過去位置付近や下向き撮影中の描画遅延・ジャンプ | 消滅・安定時間が 900ms 超なら `settleWaitMs` を実測＋余裕へ引き上げ |
 | `P0-9` | WebP / PNG 比較 | `[Human]+[Main]` | `WEBP_LOSSLESS` と `PNG` のエンコード速度・容量比較 | `WEBP_LOSSLESS` の保存遅延が撮影サイクルを圧迫するなら `PNG` を採用 |
+| `P0-10` | 画面タイムアウト・自動ロック防止 | `[Human]+[Main]` | 画面タイムアウト最短（例: 30 秒）超過で `FLAG_KEEP_SCREEN_ON` が効き続けるか、`P0-2` で `INVISIBLE` 化時の持続、一時停止中のロック許容と再開導線 | 最短タイムアウト超過でも撮影が止まらず、一時停止後の再開導線が成立すること（切れる場合は WakeLock 等を採用） |
 
 ## 6. Step 2 先行: `samples/` + `stitcher/` タスク（今すぐ着手可）
 
@@ -215,16 +216,17 @@
 | `P0-7` | スワイプ開始座標・速度 | X=50%、ドラッグ 400ms、終端ホールド 120ms | 未確定 |
 | `P0-8` | `settleWaitMs` | 900ms（800〜1000ms） | 未確定 |
 | `P0-9` | `imageFormat` と保存 I/O 方式 | `WEBP_LOSSLESS`（遅延大なら `PNG`、必要時のみ上限付き非同期 I/O） | 未確定 |
+| `P0-10` | 画面タイムアウト・自動ロック対策 | オーバーレイ `FLAG_KEEP_SCREEN_ON`（`INVISIBLE` 時に切れるなら WakeLock 等）・一時停止中はロック許容 | 未確定 |
 
 ### タスク一覧（`P0-0` の共通骨格上に実装）
 
-- [ ] `S1-1` `[Main]`: `RoiPrefs` と `OverlayController` 実装（画面比率の初期枠＋開始前オーバーレイの上下 2 本ガイド線ドラッグ調整＋`SharedPreferences` 保存、撮影中の ROI 外停止ボタン、`FLAG_KEEP_SCREEN_ON`）
+- [ ] `S1-1` `[Main]`: `RoiPrefs` と `OverlayController` 実装（画面比率の初期枠＋開始前オーバーレイの上下 2 本ガイド線ドラッグ調整＋`SharedPreferences` 保存、撮影中の ROI 外停止ボタン、`P0-10` 確定の消灯防止対策）
 - [ ] `S1-2` `[Main]`: `MainActivity` 実装（アクセシビリティ有効化導線、`P0-5` 解除手順案内、サイレントモード推奨案内、セッション一覧表示）
 - [ ] `S1-3` `[Main]`: `ScrollDispatcher` 実装（`baseRoi` 高さ 38% の下向きステップスクロール、`P0-6`・`P0-7` 確定方式）
 - [ ] `S1-4` `[Main]`: `CaptureAccessibilityService` 撮影ループと `takeScreenshot()` リトライ・`HardwareBuffer`/`Bitmap` 確実解放（`use`）
 - [ ] `S1-5` `[Main]`: `FramePersistence` 実装（`session.json` 生成、`*.tmp`→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32［`%08x`, `Locale.US`］、先頭 3 枚 `full` / 通常 `captureRoi`）
 - [ ] `S1-6` `[Main]`: `BottomDetector` とリソース監視実装（`cropRect` 基準 `baseRoi` 中央 70% の 64×128 再利用バッファ MAD < 2.0 が 2 回連続、最大フレーム数［初期 1000・設定変更可］、最大時間、空き容量 1GB 未満、`THERMAL_STATUS_SEVERE` 以上、手動停止 → すべて `event: "pause"`＋`reason`）
-- [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…・全パートに `export/partNNN.json`・一時停止中のみ実行＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト
+- [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…・全パートに `export/partNNN.json`・一時停止中のみ実行＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト（`P0-10` 消灯防止を含む）
 
 ## 8. Step 3: 長時間運用・再開・手動微調整（Step 1 + Step 2 統合）
 
