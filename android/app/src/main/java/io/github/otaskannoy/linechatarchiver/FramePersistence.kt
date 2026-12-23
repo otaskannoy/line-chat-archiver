@@ -161,13 +161,7 @@ object FramePersistence {
         val relativePath =
             "$FRAMES_DIR/${String.format(Locale.US, "%05d", index)}${extensionForFormat(imageFormat)}"
         val imageFile = File(sessionDir, relativePath)
-        // 画像欠損フレームであっても記録済み index の重複追記を防ぐため、ファイルの有無によらず検査する。
-        check(index !in readCaptureLog(sessionDir).frameIndexes) {
-            "Frame $index is already recorded"
-        }
-
         val crc32 = computeCrc32Hex(encodedBytes)
-        writeAtomically(imageFile, encodedBytes)
         val row = JSONObject()
             .put("type", "frame")
             .put("index", index)
@@ -178,10 +172,12 @@ object FramePersistence {
             .put("status", status)
             .put("imageType", imageType)
             .put("cropRect", rectToJson(cropRect))
+        // 重複 index 検査・画像保存・JSONL 追記を 1 回のロック内で直列化し、二重読込を避ける。
         synchronized(captureLock) {
             check(index !in readCaptureLog(sessionDir).frameIndexes) {
                 "Frame $index is already recorded"
             }
+            writeAtomically(imageFile, encodedBytes)
             appendLineUnlocked(sessionDir, row)
         }
         return crc32

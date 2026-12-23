@@ -6,7 +6,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
@@ -140,8 +139,10 @@ object ZipExporter {
     fun writePartToStream(sessionDir: File, part: ExportPart, plan: ExportPlan, out: OutputStream) {
         ZipOutputStream(NonClosingOutputStream(out)).use { zip ->
             if (part.partNumber == 1) {
+                val captureFile = File(sessionDir, "capture.jsonl")
+                check(captureFile.isFile) { "capture.jsonl not found" }
                 putStored(zip, "session.json", File(sessionDir, "session.json").readBytes())
-                putStored(zip, "capture.jsonl", File(sessionDir, "capture.jsonl").readBytes())
+                putStored(zip, "capture.jsonl", captureFile.readBytes())
             }
             for (file in part.frameFiles) {
                 putStored(zip, "frames/${file.name}", file.readBytes())
@@ -198,7 +199,9 @@ object ZipExporter {
 
     /** フレーム行の `index` → `file`。書き込み中断による不完全な最終行は無視する。 */
     private fun readFrames(sessionDir: File): Map<Int, String> {
-        val lines = File(sessionDir, "capture.jsonl")
+        val captureFile = File(sessionDir, "capture.jsonl")
+        check(captureFile.isFile) { "capture.jsonl not found" }
+        val lines = captureFile
             .readText(Charsets.UTF_8)
             .split('\n')
             .filter { it.isNotBlank() }
@@ -231,8 +234,8 @@ object ZipExporter {
                 StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING,
             )
-        } catch (e: AtomicMoveNotSupportedException) {
-            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: IOException) {
+            if (!source.renameTo(target)) throw e
         }
     }
 
