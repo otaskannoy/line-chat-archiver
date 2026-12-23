@@ -35,7 +35,7 @@ line-chat-archiver/
 - **Git 操作は Windows 側を使用する。** WSL 側の Linux `git` でステージ・コミット・チェックアウト等の書き込み操作を行わない。
 - **ビルド・テスト環境の分担**: Android（`android/`）のビルド・実機操作は **Windows 側**（Android Studio / Windows JDK / `adb.exe`）で行い、Python（`stitcher/`）の実行・`pytest` は **WSL2 側の `.venv`** で行う。
 - 改行コードは `.gitattributes` に従い、基本 **CRLF（UTF-8）**、`gradlew`・`*.sh` は **LF** とし、ファイル内で混在させない。
-- **PR 更新時のレビュー依頼**: Pull Request のブランチへ新規コミットを push して PR を更新したときは、PR コメントに単独行で `/gemini review` を付けてコードレビューをトリガーする。投稿後は **5 分（300 秒）のタイマー（`schedule` 等）を予約** し、経過後に自動でレビュー・コメントを取得して結果を確認・報告する。
+- **PR 更新時のレビュー依頼**: Pull Request のブランチへ新規コミットを push して PR を更新したときは、PR コメントに単独行で `/gemini review` を付けてコードレビューをトリガーする。投稿後は **3 分（180 秒）のタイマー（`schedule` 等）を予約** し、経過後に自動でレビュー・コメントを取得して結果を確認・報告する。
 
 ## 並列オーケストレーション（herdr）運用
 
