@@ -953,3 +953,30 @@
 - 注：`ScrollDispatcher`/`BottomDetector`/`ResourceMonitor` は `w6:p3` 自身の実装のため自己点検扱い。
 - 中 1：`FramePersistence.writeFrame` へ `meta` 照合（`cropRect` 画面内＆`baseRoi` 包含、`imageFormat` 一致）を追加するとさらに堅牢。
 - 中 2：`ZipExporter.writePartToStream` にも一時停止状態のチェックを追加する（`S1-2` 結合時に必須対応予定）。
+
+## user-20261223-prs1b
+
+- 日時：2026-12-23 21:12 +09:00
+- 担当：ユーザー（統括・ビルド・実機導入・記録：Antigravity / Gemini Neon、`S1-1` OVERLAY・修正：Claude Code / Opus 5.6、`S1-4` SERVICE・修正・UI 監査：Claude Code / Sonnet 5.6、`S1-2`/`S1-7` UI・修正・SVC 監査：Claude Code / Sonnet 5.6）
+- テーマ：Step 1 PR-S1B（`S1-1`/`S1-2`/`S1-4`/`S1-7` オーバーレイ・撮影ループ・SAF UI）実装・クロスチェック監査修正・Pixel 7 導入
+- 作業識別子：step1-android, s1-1, s1-2, s1-4, s1-7, pr-s1b
+- 確認した統合先のコミット：`6b8d203`（`feat/s1-core-logic` → `feat/s1-ui-service`）
+- 前提・参照：[user-20261223-prs1a](#user-20261223-prs1a)、PR [#12](https://github.com/otaskannoy/line-chat-archiver/pull/12)
+- 引継ぎ：PR-S1B を `feat/s1-core-logic` 向けに作成（未マージ）。次はユーザーが Pixel 7 上で LINE 30 フレーム以上の完走テスト（`S1-7`、および再開・分割 ZIP 保存）を実施する。
+
+### [FACT] 並列実装・クロスチェック監査・修正結果
+
+- 並列実装（3 ワーカー）：`worklog-S1B-OVERLAY.md`（Opus 5.6、2 分 24 秒：`RoiPrefs.kt`・`OverlayController.kt`）、`worklog-S1B-SERVICE.md`（Sonnet 5.6、2 分 46 秒：`CaptureAccessibilityService.kt`）、`worklog-S1B-UI.md`（Sonnet 5.6、2 分 24 秒：`MainActivity.kt`・`strings.xml`）。
+- 初回ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 35s`**、JUnit XML **`TOTAL: tests=68, failures=0, errors=0, skipped=0`**。
+- 読み取り専用クロスチェック監査：
+  - `worklog-AUDIT-S1B-UI.md`（Sonnet 5.6 / `w6:p3`）：Critical 1 / Medium 2 / Low 6（C1：再開時の 3 秒自動撮影が LINE 以外を誤撮影する恐れ、M1：画面再生成時の分割保存中断通知なし、M2：新規開始の `moveTaskToBack` 依存）。
+  - `worklog-AUDIT-S1B-SVC.md`（Sonnet 5.6 / `w6:p4`）：Critical 0 / Medium 3 / Low 6（M1：消灯・他アプリ切替で停止しない、M2：ジェスチャ連続失敗で停止しない、M3：再開 1 枚目にトースト写り込み懸念）。`HardwareBuffer`/`Bitmap` 解放・1×1 px 透明 `VISIBLE` `FLAG_KEEP_SCREEN_ON` 分離・`pause` 追記後の `PAUSED` 遷移・個人情報ログなしを確認。
+- 並列修正（3 ワーカー）：`worklog-S1B-FIX-OVERLAY.md`（Opus 5.6、50 秒）、`worklog-S1B-FIX-SERVICE.md`（Sonnet 5.6、1 分 15 秒）、`worklog-S1B-FIX-UI.md`（Sonnet 5.6、1 分 0 秒）。
+  - 再開確認フローティングパネル（`OverlayController.showResumePrompt` / `CaptureState.WAITING_RESUME`）を追加し、LINE を開いてから「再開」を押すまで撮影しない方式へ変更（`1300ms` 待機後 `full` アンカー撮影、トーストは `LENGTH_SHORT`）。
+  - 撮影中の `ACTION_SCREEN_OFF` 受信で `other` / `screen_off` 一時停止、ジェスチャ 3 回連続失敗で `other` / `gesture_failed` 一時停止、撮影前非表示待ちを `120ms` に統一、`addView` の `RuntimeException` 捕捉・キャンセル時の直前状態復帰、`onSaveInstanceState` による分割保存中断案内、ZIP 書き込み `completed`＋`finally` クリーンアップを追加。
+- 修正後ビルド・テスト・実機導入：
+  - `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 33s`**、JUnit XML **`TOTAL: tests=68, failures=0, errors=0, skipped=0`**。
+  - Pixel 7 へ `adb.exe install -r` → **`Performing Streamed Install / Success`**（端末シリアル番号非記載）。
+- 残課題（非ブロッカー・実機確認項目）：
+  - 撮影中のホーム操作・他アプリ切替の自動停止（`TYPE_WINDOW_STATE_CHANGED` パッケージ判定）は、誤停止リスク回避のため実機確認後に要否判断する。
+  - `OverlayController` の `dimScreen`（1×1 ウィンドウ上の `screenBrightness=0.01f`）実効性と、再開パネル・新規開始の `moveTaskToBack` 戻り先の挙動を実機で確認する。

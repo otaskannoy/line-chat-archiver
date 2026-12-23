@@ -2,6 +2,7 @@ package io.github.otaskannoy.linechatarchiver
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -9,13 +10,17 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.Settings
+import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -23,8 +28,10 @@ import android.widget.Toast
 import io.github.otaskannoy.linechatarchiver.probe.Phase0ProbeLogger
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
-/** 初期設定の案内と Phase 0 計測の入口となる画面。 */
+/** 初期設定の案内、撮影の操作、保存済みセッションの再開と ZIP 保存を行う画面。 */
 class MainActivity : Activity() {
 
     private lateinit var serviceStatusView: TextView
@@ -33,6 +40,34 @@ class MainActivity : Activity() {
     private lateinit var screenInfoView: TextView
     private lateinit var adbResultView: TextView
     private lateinit var logView: TextView
+    private lateinit var captureStateView: TextView
+    private lateinit var startButton: Button
+    private lateinit var stopButton: Button
+    private lateinit var maxFramesInput: EditText
+    private lateinit var sessionStatusView: TextView
+    private lateinit var exportStatusView: TextView
+    private lateinit var sessionList: LinearLayout
+
+    private class SessionRow(
+        val summary: SessionSummary,
+        val resumeButton: Button,
+        val exportButton: Button,
+    )
+
+    private class PendingExport(
+        val sessionDir: File,
+        val plan: ExportPlan,
+        /** 計画作成時の `capture.jsonl` の長さ。変化していたら計画は無効。 */
+        val captureLength: Long,
+        var partIndex: Int = 0,
+    )
+
+    private val sessionRows = mutableListOf<SessionRow>()
+    private lateinit var ioExecutor: ExecutorService
+    private var listGeneration = 0
+    private var lastSeenState: CaptureState? = null
+    private var pendingExport: PendingExport? = null
+    private var exportPreparing = false
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -40,13 +75,26 @@ class MainActivity : Activity() {
     private val statusTicker = object : Runnable {
         override fun run() {
             refreshServiceStatus()
+            refreshCaptureControls()
             handler.postDelayed(this, STATUS_REFRESH_MS)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ioExecutor = Executors.newSingleThreadExecutor()
         setContentView(buildContentView())
+        savedInstanceState?.let(::reportInterruptedExport)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val export = pendingExport
+        if (export != null || exportPreparing) {
+            outState.putBoolean(STATE_EXPORT_IN_PROGRESS, true)
+            outState.putInt(STATE_EXPORT_SAVED_PARTS, export?.partIndex ?: 0)
+            outState.putInt(STATE_EXPORT_PART_COUNT, export?.plan?.partCount ?: 0)
+        }
     }
 
     override fun onResume() {
@@ -54,6 +102,7 @@ class MainActivity : Activity() {
         refreshScreenInfo()
         refreshLogs()
         statusTicker.run()
+        refreshSessions()
     }
 
     override fun onPause() {
@@ -61,11 +110,18 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        ioExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
     private fun buildContentView(): View {
         val padding = dp(16)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padding, padding, padding, padding)
+            // 起動直後に数値入力へフォーカスしてキーボードが開くのを防ぐ
+            isFocusableInTouchMode = true
         }
 
         column.addHeading(R.string.section_service)
@@ -89,6 +145,25 @@ class MainActivity : Activity() {
 
         column.addHeading(R.string.section_silent)
         column.addText(getString(R.string.silent_guide))
+
+        column.addHeading(R.string.section_capture)
+        captureStateView = column.addText()
+        startButton = column.addButton(R.string.start_new_capture) { startNewCapture() }
+        stopButton = column.addButton(R.string.stop_capture) {
+            CaptureAccessibilityService.instance?.requestPause("manual_stop")
+            refreshCaptureControls()
+        }
+
+        column.addHeading(R.string.section_settings)
+        addSettings(column)
+
+        column.addHeading(R.string.section_sessions)
+        column.addText(getString(R.string.sessions_guide))
+        column.addButton(R.string.refresh_sessions) { refreshSessions() }
+        exportStatusView = column.addText()
+        sessionStatusView = column.addText()
+        sessionList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(sessionList, rowParams(topMargin = dp(4)))
 
         column.addHeading(R.string.section_probe)
         probeGuideView = column.addText()
@@ -116,7 +191,9 @@ class MainActivity : Activity() {
             // targetSdk 35 は Android 15 以降で全画面描画になるため、システムバー分を空ける。
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(
-                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+                    WindowInsets.Type.systemBars() or
+                        WindowInsets.Type.displayCutout() or
+                        WindowInsets.Type.ime(),
                 )
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 insets
@@ -135,7 +212,7 @@ class MainActivity : Activity() {
                 },
             ),
         )
-        probeButton.isEnabled = service != null
+        probeButton.isEnabled = service != null && service.captureState != CaptureState.CAPTURING
         probeButton.setTextIfChanged(
             getString(
                 if (service?.isProbeOverlayShowing() == true) {
@@ -170,6 +247,336 @@ class MainActivity : Activity() {
         }
         refreshServiceStatus()
     }
+
+    // ---- 撮影設定・撮影操作 ----
+
+    private fun addSettings(column: LinearLayout) {
+        val prefs = RoiPrefs(this)
+        column.addText(getString(R.string.max_frames_label))
+        maxFramesInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(prefs.loadMaxFrames().toString())
+            hint = getString(R.string.max_frames_label)
+        }
+        column.addView(maxFramesInput, rowParams(topMargin = dp(4)))
+        column.addButton(R.string.save_settings) { saveMaxFrames() }
+
+        val dimCheck = CheckBox(this).apply {
+            setText(R.string.dim_screen_option)
+            isChecked = prefs.loadDimScreenEnabled()
+            setOnCheckedChangeListener { _, checked -> RoiPrefs(context).saveDimScreenEnabled(checked) }
+        }
+        column.addView(dimCheck, rowParams(topMargin = dp(4)))
+    }
+
+    private fun saveMaxFrames() {
+        val value = maxFramesInput.text.toString().toIntOrNull()
+        if (value == null || value < 1) {
+            maxFramesInput.error = getString(R.string.max_frames_invalid)
+            return
+        }
+        RoiPrefs(this).saveMaxFrames(value)
+        toast(getString(R.string.settings_saved))
+    }
+
+    /** 撮影中か、開始・再開の操作を待っている状態。この間は別の操作を始めさせない。 */
+    private fun isCaptureEngaged(): Boolean =
+        when (CaptureAccessibilityService.instance?.captureState) {
+            CaptureState.ADJUSTING_ROI,
+            CaptureState.WAITING_RESUME,
+            CaptureState.CAPTURING,
+            -> true
+            CaptureState.IDLE, CaptureState.PAUSED, null -> false
+        }
+
+    private fun isExportBusy(): Boolean =
+        exportPreparing || pendingExport != null || exportWriting
+
+    private fun refreshCaptureControls() {
+        val service = CaptureAccessibilityService.instance
+        val state = service?.captureState
+        val capturing = state == CaptureState.CAPTURING
+        captureStateView.setTextIfChanged(
+            when (state) {
+                null -> getString(R.string.capture_requires_service)
+                CaptureState.IDLE -> getString(R.string.capture_state_idle)
+                CaptureState.ADJUSTING_ROI -> getString(R.string.capture_state_adjusting)
+                CaptureState.WAITING_RESUME -> getString(R.string.capture_state_waiting_resume)
+                CaptureState.CAPTURING ->
+                    getString(R.string.capture_state_capturing, service?.activeFrameCount ?: 0)
+                CaptureState.PAUSED -> getString(R.string.capture_state_paused)
+            },
+        )
+        val idle = !isCaptureEngaged() && !isExportBusy()
+        startButton.isEnabled = service != null && idle
+        stopButton.isEnabled = capturing
+        stopButton.visibility = if (capturing) View.VISIBLE else View.GONE
+        for (row in sessionRows) {
+            row.resumeButton.isEnabled = service != null && idle
+            row.exportButton.isEnabled = row.summary.isPaused && idle
+        }
+        // 撮影の開始・停止で一覧の内容が変わるので読み直す
+        if (lastSeenState != state) {
+            val first = lastSeenState == null
+            lastSeenState = state
+            if (!first) refreshSessions()
+        }
+    }
+
+    private fun startNewCapture() {
+        val service = CaptureAccessibilityService.instance ?: return
+        if (isCaptureEngaged() || isExportBusy()) return
+        service.hideProbeOverlay()
+        service.startNewSessionWithRoiOverlay()
+        // 開始できなかったときは、この画面に残ってサービスの通知を見せる
+        if (service.captureState != CaptureState.ADJUSTING_ROI) return
+        // 撮影画像に写り込まないよう短く表示する
+        toast(getString(R.string.switch_to_line), Toast.LENGTH_SHORT)
+        moveTaskToBack(true)
+    }
+
+    private fun resumeCapture(sessionDir: File) {
+        val service = CaptureAccessibilityService.instance ?: return
+        if (isCaptureEngaged() || isExportBusy()) return
+        service.resumeSession(sessionDir)
+        if (service.captureState != CaptureState.WAITING_RESUME) return
+        // 撮影はオーバーレイの「再開」を押すまで始まらない
+        toast(getString(R.string.resume_switch_to_line), Toast.LENGTH_SHORT)
+        moveTaskToBack(true)
+    }
+
+    // ---- 保存済みセッション ----
+
+    private fun sessionsRootDir(): File =
+        CaptureAccessibilityService.instance?.sessionsRootDir()
+            ?: File(getExternalFilesDir(null) ?: filesDir, SESSIONS_DIR_NAME)
+
+    private fun refreshSessions() {
+        val generation = ++listGeneration
+        val root = sessionsRootDir()
+        sessionStatusView.setText(R.string.sessions_loading)
+        runInBackground({ FramePersistence.listSessions(root) }) { result ->
+            if (generation != listGeneration) return@runInBackground
+            result.fold(
+                onSuccess = { showSessions(it) },
+                onFailure = {
+                    sessionStatusView.text = getString(R.string.sessions_failed, it.javaClass.simpleName)
+                },
+            )
+        }
+    }
+
+    private fun showSessions(sessions: List<SessionSummary>) {
+        sessionRows.clear()
+        sessionList.removeAllViews()
+        sessionStatusView.text =
+            if (sessions.isEmpty()) getString(R.string.sessions_empty) else ""
+        for (summary in sessions) {
+            sessionList.addText(
+                getString(
+                    R.string.session_row,
+                    summary.sessionId,
+                    summary.createdAt,
+                    summary.frameCount,
+                    summary.lastEvent ?: getString(R.string.session_value_none),
+                    summary.lastReason ?: getString(R.string.session_value_none),
+                ),
+            )
+            val resume = sessionList.addButton(R.string.resume_session) { resumeCapture(summary.dir) }
+            val export = sessionList.addButton(R.string.export_zip) { startExport(summary.dir) }
+            sessionRows.add(SessionRow(summary, resume, export))
+        }
+        refreshCaptureControls()
+    }
+
+    // ---- SAF への ZIP 保存 ----
+
+    private fun startExport(sessionDir: File) {
+        if (isCaptureEngaged()) {
+            toast(getString(R.string.export_while_capturing))
+            return
+        }
+        if (isExportBusy()) return
+        exportPreparing = true
+        refreshCaptureControls()
+        runInBackground({
+            // 未実行のまま破棄されてもフラグが残らないよう、タスク内で立てて下ろす
+            exportWriting = true
+            try {
+                val captureLength = captureLength(sessionDir)
+                check(isPausedOnDisk(sessionDir)) { "session is not paused" }
+                PendingExport(sessionDir, ZipExporter.buildPlan(sessionDir), captureLength)
+            } finally {
+                exportWriting = false
+            }
+        }) { result ->
+            exportPreparing = false
+            result.fold(
+                onSuccess = {
+                    pendingExport = it
+                    launchExportPicker()
+                },
+                onFailure = { finishExport(getString(R.string.export_prepare_failed)) },
+            )
+        }
+    }
+
+    private fun launchExportPicker() {
+        val export = pendingExport ?: return
+        if (isCaptureEngaged()) {
+            finishExport(getString(R.string.export_while_capturing))
+            return
+        }
+        val part = export.plan.parts[export.partIndex]
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+            putExtra(Intent.EXTRA_TITLE, part.zipFileName)
+        }
+        refreshCaptureControls()
+        try {
+            startActivityForResult(intent, REQUEST_EXPORT)
+        } catch (e: Exception) {
+            finishExport(getString(R.string.export_picker_failed))
+        }
+    }
+
+    @Deprecated("AndroidX を使わないため、Activity の結果受け取りを使う")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_EXPORT) return
+        val uri = if (resultCode == RESULT_OK) data?.data else null
+        val export = pendingExport
+        if (export == null) {
+            // 画面の作り直しで途中状態が失われた。作られた空ファイルは残さない。
+            if (uri != null) deleteDocument(uri)
+            toast(getString(R.string.export_state_lost))
+            return
+        }
+        if (uri == null) {
+            finishExport(getString(R.string.export_cancelled, export.partIndex, export.plan.partCount))
+            return
+        }
+        if (isCaptureEngaged()) {
+            deleteDocument(uri)
+            finishExport(getString(R.string.export_while_capturing))
+            return
+        }
+        writeExportPart(export, uri)
+    }
+
+    private fun writeExportPart(export: PendingExport, uri: Uri) {
+        val part = export.plan.parts[export.partIndex]
+        val resolver = applicationContext.contentResolver
+        exportStatusView.text =
+            getString(R.string.export_writing, part.partNumber, export.plan.partCount)
+        runInBackground({
+            exportWriting = true
+            var completed = false
+            try {
+                check(isUnchanged(export)) { "session changed" }
+                val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("no output stream")
+                stream.use { ZipExporter.writePartToStream(export.sessionDir, part, export.plan, it) }
+                check(isUnchanged(export)) { "session changed" }
+                completed = true
+            } finally {
+                // Error を含むどの失敗でも、中途半端なファイルを完成品と取り違えないように消す
+                try {
+                    if (!completed) deleteDocument(uri)
+                } finally {
+                    exportWriting = false
+                }
+            }
+            Unit
+        }) { result ->
+            result.fold(
+                onSuccess = { onPartSaved(export) },
+                onFailure = {
+                    finishExport(getString(R.string.export_failed, it.javaClass.simpleName))
+                },
+            )
+        }
+    }
+
+    private fun onPartSaved(export: PendingExport) {
+        val count = export.plan.partCount
+        val saved = export.partIndex + 1
+        val message = getString(R.string.export_saved, saved, count)
+        if (saved >= count) {
+            finishExport(message)
+            return
+        }
+        toast(message)
+        exportStatusView.text = message
+        export.partIndex = saved
+        if (isFinishing) return
+        AlertDialog.Builder(this)
+            .setMessage(getString(R.string.export_next_part, saved + 1, count))
+            .setCancelable(false)
+            .setPositiveButton(R.string.export_next) { _, _ -> launchExportPicker() }
+            .setNegativeButton(R.string.export_abort) { _, _ ->
+                finishExport(getString(R.string.export_cancelled, saved, count))
+            }
+            .show()
+    }
+
+    private fun finishExport(message: String) {
+        pendingExport = null
+        toast(message)
+        exportStatusView.text = message
+        refreshCaptureControls()
+    }
+
+    /** 画面の作り直しで分割保存の進行状態が失われたことを伝える。 */
+    private fun reportInterruptedExport(state: Bundle) {
+        if (!state.getBoolean(STATE_EXPORT_IN_PROGRESS)) return
+        val total = state.getInt(STATE_EXPORT_PART_COUNT)
+        var message = getString(R.string.export_interrupted)
+        if (total > 0) {
+            val saved = state.getInt(STATE_EXPORT_SAVED_PARTS)
+            message += getString(R.string.export_interrupted_progress, saved, total)
+        }
+        exportStatusView.text = message
+        toast(message)
+    }
+
+    private fun captureLength(sessionDir: File): Long = File(sessionDir, CAPTURE_FILE_NAME).length()
+
+    private fun isPausedOnDisk(sessionDir: File): Boolean {
+        val parent = sessionDir.parentFile ?: return false
+        return FramePersistence.listSessions(parent).any { it.dir.name == sessionDir.name && it.isPaused }
+    }
+
+    /** 分割の途中で撮影が再開されると、パート間で内容が食い違うため検出する。 */
+    private fun isUnchanged(export: PendingExport): Boolean =
+        !isCaptureEngaged() &&
+            isPausedOnDisk(export.sessionDir) &&
+            captureLength(export.sessionDir) == export.captureLength
+
+    private fun deleteDocument(uri: Uri) {
+        try {
+            DocumentsContract.deleteDocument(applicationContext.contentResolver, uri)
+        } catch (e: Exception) {
+            // 保存先が削除に対応していない場合は、利用者に消してもらう
+            handler.post { toast(getString(R.string.export_delete_failed)) }
+        }
+    }
+
+    /** [work] を別スレッドで実行し、画面が残っていれば結果をメインスレッドで受け取る。 */
+    private fun <T> runInBackground(work: () -> T, onDone: (Result<T>) -> Unit) {
+        ioExecutor.execute {
+            val result = runCatching(work)
+            runOnUiThread {
+                if (!isDestroyed) onDone(result)
+            }
+        }
+    }
+
+    private fun toast(message: String, duration: Int = Toast.LENGTH_LONG) {
+        Toast.makeText(applicationContext, message, duration).show()
+    }
+
+    // ---- 画面情報・診断 ----
 
     private fun refreshScreenInfo() {
         // スクリーンショットと同じ画面全体の解像度を使う（ウィンドウ領域ではない）。
@@ -275,7 +682,17 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private companion object {
+        /** ZIP の準備・書き込み中。画面が作り直されても撮影を始めさせないよう、インスタンス外に持つ。 */
+        @Volatile
+        var exportWriting = false
+
         const val STATUS_REFRESH_MS = 1_000L
+        const val REQUEST_EXPORT = 1001
+        const val STATE_EXPORT_IN_PROGRESS = "exportInProgress"
+        const val STATE_EXPORT_SAVED_PARTS = "exportSavedParts"
+        const val STATE_EXPORT_PART_COUNT = "exportPartCount"
+        const val SESSIONS_DIR_NAME = "sessions"
+        const val CAPTURE_FILE_NAME = "capture.jsonl"
         const val ADB_TEST_FILE_NAME = "probe_adb_test.txt"
         const val ADB_TEST_CONTENT =
             "line-chat-archiver P0-4 adb pull test\nThis file contains synthetic text only.\n"

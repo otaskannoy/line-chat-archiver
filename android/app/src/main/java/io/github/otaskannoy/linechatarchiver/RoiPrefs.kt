@@ -16,7 +16,7 @@ data class RoiRect(val left: Int, val top: Int, val right: Int, val bottom: Int)
     }
 }
 
-/** `baseRoi` の上下位置を画面高さ比率で保持する。 */
+/** `baseRoi` の上下位置（画面高さ比率）と撮影設定を保持する。 */
 class RoiPrefs(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -37,6 +37,22 @@ class RoiPrefs(context: Context) {
             .apply()
     }
 
+    fun loadMaxFrames(default: Int = DEFAULT_MAX_FRAMES): Int =
+        prefs.getInt(KEY_MAX_FRAMES, default)
+
+    fun saveMaxFrames(maxFrames: Int) {
+        require(maxFrames >= 1) { "maxFrames must be >= 1: $maxFrames" }
+        prefs.edit().putInt(KEY_MAX_FRAMES, maxFrames).apply()
+    }
+
+    /** 撮影中に画面を暗くするか（省電力オプション）。 */
+    fun loadDimScreenEnabled(default: Boolean = false): Boolean =
+        prefs.getBoolean(KEY_DIM_SCREEN, default)
+
+    fun saveDimScreenEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DIM_SCREEN, enabled).apply()
+    }
+
     fun computeCurrentBaseRoi(screenWidth: Int, screenHeight: Int): RoiRect =
         computeBaseRoi(screenWidth, screenHeight, loadTopRatio(), loadBottomRatio())
 
@@ -44,6 +60,9 @@ class RoiPrefs(context: Context) {
         private const val PREFS_NAME = "lca_roi_prefs"
         private const val KEY_TOP_RATIO = "topRatio"
         private const val KEY_BOTTOM_RATIO = "bottomRatio"
+        private const val KEY_MAX_FRAMES = "maxFrames"
+        private const val KEY_DIM_SCREEN = "dimScreenEnabled"
+        private const val DEFAULT_MAX_FRAMES = 1000
         private const val DEFAULT_TOP_RATIO = 0.10f
         private const val DEFAULT_BOTTOM_RATIO = 0.88f
 
