@@ -28,6 +28,7 @@ import android.widget.TextView
 import io.github.otaskannoy.linechatarchiver.CaptureAccessibilityService
 import io.github.otaskannoy.linechatarchiver.RoiPrefs
 import io.github.otaskannoy.linechatarchiver.RoiRect
+import org.json.JSONArray
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.abs
@@ -57,7 +58,9 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
 
     private var p01DelayIndex = 0
     private var p10KeepScreenOn = true
-    private var p10Blink = false
+    private var p10InvisMode = InvisMode.NONE
+
+    private enum class InvisMode(val label: String) { NONE("なし"), BLINK("150ms"), ALWAYS("常時60s") }
 
     fun isShowing(): Boolean = root != null
 
@@ -85,7 +88,11 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         finishProbe("aborted")
         root = null
         params = null
-        windowManager.removeView(view)
+        try {
+            windowManager.removeView(view)
+        } catch (_: IllegalArgumentException) {
+            // ウィンドウトークン無効化などで削除済み
+        }
     }
 
     // ---- パネル ----
@@ -156,7 +163,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         val blinkButton = smallButton(context, blinkLabel()) {}
         blinkButton.setOnClickListener {
             if (activeProbe == null) {
-                p10Blink = !p10Blink
+                p10InvisMode = InvisMode.values()[(p10InvisMode.ordinal + 1) % InvisMode.values().size]
                 blinkButton.text = blinkLabel()
             }
         }
@@ -168,7 +175,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
 
     private fun keepLabel() = "KEEP_ON=${if (p10KeepScreenOn) "有" else "無"}"
 
-    private fun blinkLabel() = "INVIS=${if (p10Blink) "150ms" else "なし"}"
+    private fun blinkLabel() = "INVIS=${p10InvisMode.label}"
 
     private fun smallButton(context: Context, label: String, onClick: () -> Unit) =
         Button(context).apply {
@@ -200,8 +207,12 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
                     startY = lp.y
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    lp.x = startX + (event.rawX - downX).toInt()
-                    lp.y = startY + (event.rawY - downY).toInt()
+                    // パネルが画面外へ出ないようにする
+                    val bounds = screenBounds()
+                    val maxX = (bounds.width() - (root?.width ?: 0)).coerceAtLeast(0)
+                    val maxY = (bounds.height() - (root?.height ?: 0)).coerceAtLeast(0)
+                    lp.x = (startX + (event.rawX - downX).toInt()).coerceIn(0, maxX)
+                    lp.y = (startY + (event.rawY - downY).toInt()).coerceIn(0, maxY)
                     applyParams()
                 }
             }
@@ -263,7 +274,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
 
     private fun fail(e: Exception) {
         activeProbe?.let {
-            Phase0ProbeLogger.log(it, "error", mapOf("type" to e.javaClass.simpleName, "message" to e.message))
+            Phase0ProbeLogger.log(it, "error", mapOf("type" to e.javaClass.simpleName))
         }
         finishProbe("failed")
     }
@@ -516,7 +527,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
 
     private fun runP03() {
         if (!startProbe("P0-3")) return
-        val lp = params ?: return
+        val lp = params ?: return finishProbe("failed")
         val originalBrightness = lp.screenBrightness
         val originalY = lp.y
         val wasCollapsed = body.visibility != View.VISIBLE
@@ -736,6 +747,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
 
     private fun runP09() {
         if (!startProbe("P0-9")) return
+        val captureRoi = RoiPrefs.computeCaptureRoi(baseRoi(), screenBounds().height())
         setPanelVisible(false)
         later(INVISIBLE_CAPTURE_DELAY_MS.coerceAtLeast(lastCaptureRequestMs + MIN_CAPTURE_INTERVAL_MS - SystemClock.elapsedRealtime())) {
             val gen = generation
@@ -754,21 +766,26 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
                         status.text = "P0-9 エンコード中"
                         armWatchdog(ENCODE_WATCHDOG_MS)
                     }
-                    encodeAndRecycle(bitmap, gen)
+                    encodeAndRecycle(bitmap, captureRoi, gen)
                 }
             }
         }
     }
 
     /** エンコードは ANR を避けて別スレッドで行う。[bitmap] はここで解放する。 */
-    private fun encodeAndRecycle(bitmap: Bitmap, gen: Int) {
+    private fun encodeAndRecycle(bitmap: Bitmap, captureRoi: RoiRect, gen: Int) {
         Thread {
             var error: Exception? = null
             try {
-                for (quality in P09_WEBP_QUALITIES) {
-                    encode(bitmap, Bitmap.CompressFormat.WEBP_LOSSLESS, quality)
+                encodeAllFormats(bitmap, "full")
+                val r = roiRect(captureRoi)
+                check(r.intersect(0, 0, bitmap.width, bitmap.height)) { "captureRoi out of bitmap" }
+                val roiBitmap = Bitmap.createBitmap(bitmap, r.left, r.top, r.width(), r.height())
+                try {
+                    encodeAllFormats(roiBitmap, "captureRoi")
+                } finally {
+                    roiBitmap.recycle()
                 }
-                encode(bitmap, Bitmap.CompressFormat.PNG, P09_PNG_QUALITY)
             } catch (e: Exception) {
                 error = e
             } finally {
@@ -778,26 +795,35 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         }.start()
     }
 
-    private fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int) {
-        var totalMs = 0.0
-        var bytes = 0
+    private fun encodeAllFormats(bitmap: Bitmap, region: String) {
+        for (quality in P09_WEBP_QUALITIES) {
+            encode(bitmap, region, Bitmap.CompressFormat.WEBP_LOSSLESS, quality)
+        }
+        encode(bitmap, region, Bitmap.CompressFormat.PNG, P09_PNG_QUALITY)
+    }
+
+    private fun encode(bitmap: Bitmap, region: String, format: Bitmap.CompressFormat, quality: Int) {
+        val runsMs = mutableListOf<Double>()
+        var totalBytes = 0L
         var ok = true
         repeat(P09_RUNS) {
             val out = ByteArrayOutputStream()
             val started = SystemClock.elapsedRealtimeNanos()
             ok = bitmap.compress(format, quality, out) && ok
-            totalMs += (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
-            bytes = out.size()
+            runsMs.add((SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0)
+            totalBytes += out.size()
         }
         Phase0ProbeLogger.log(
             "P0-9", "encode",
             mapOf(
+                "region" to region,
                 "format" to format.name,
                 "quality" to quality,
                 "runs" to P09_RUNS,
                 "ok" to ok,
-                "avgMs" to totalMs / P09_RUNS,
-                "bytes" to bytes,
+                "avgMs" to runsMs.average(),
+                "runsMs" to JSONArray(runsMs),
+                "avgBytes" to totalBytes / P09_RUNS,
                 "width" to bitmap.width,
                 "height" to bitmap.height,
             ),
@@ -817,10 +843,16 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         val startedAt = SystemClock.elapsedRealtime()
         var lastReportAt: Long? = null
 
+        // ALWAYS は停止ボタンを押せないため時間で打ち切る
+        fun expireAlways() {
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            if (p10InvisMode == InvisMode.ALWAYS && elapsed >= P10_ALWAYS_LIMIT_MS) finishProbe("autoStopped")
+        }
+
         fun state(): Map<String, Any?> = mapOf(
             "elapsedSec" to (SystemClock.elapsedRealtime() - startedAt) / 1000,
             "keepScreenOn" to p10KeepScreenOn,
-            "blink" to p10Blink,
+            "invisMode" to p10InvisMode.name,
             "isInteractive" to power.isInteractive,
             "isKeyguardLocked" to keyguard.isKeyguardLocked,
         )
@@ -829,6 +861,8 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 Phase0ProbeLogger.log("P0-10", "broadcast", state() + ("action" to intent.action))
+                // Handler のタイマーはスリープ中に遅れるので、復帰時にも期限を確認する
+                expireAlways()
             }
         }
         restore = {
@@ -868,7 +902,14 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
             }
             service.registerReceiver(receiver, filter)
             report()
-            if (p10Blink) blink()
+            when (p10InvisMode) {
+                InvisMode.NONE -> Unit
+                InvisMode.BLINK -> blink()
+                InvisMode.ALWAYS -> {
+                    setPanelVisible(false)
+                    later(P10_ALWAYS_LIMIT_MS) { finishProbe("autoStopped") }
+                }
+            }
         }
     }
 
@@ -876,7 +917,8 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
 
     private companion object {
         const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
-        const val BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        const val BASE_FLAGS =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         const val PANEL_WIDTH_DP = 240
         val MARKER_COLOR = 0xFFFF00FF.toInt()
 
@@ -884,7 +926,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         const val HIDE_SETTLE_MS = 150L
         const val INVISIBLE_CAPTURE_DELAY_MS = 120L
         const val WATCHDOG_MS = 15_000L
-        const val ENCODE_WATCHDOG_MS = 180_000L
+        const val ENCODE_WATCHDOG_MS = 360_000L
 
         const val DRAG_MS = 400L
         const val HOLD_MS = 120L
@@ -898,7 +940,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         const val MIN_BRIGHTNESS = 0.01f
         const val BRIGHTNESS_WAIT_MS = 400L
 
-        const val P06_TRIALS_PER_METHOD = 3
+        const val P06_TRIALS_PER_METHOD = 5
 
         val P08_TARGETS_MS = longArrayOf(0L, 300L, 600L, 900L, 1200L, 1500L)
         const val P08_MIN_INTERVAL_MS = 350L
@@ -911,5 +953,6 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         const val P10_REPORT_MS = 5_000L
         const val P10_CYCLE_MS = 1_400L
         const val P10_INVISIBLE_MS = 150L
+        const val P10_ALWAYS_LIMIT_MS = 60_000L
     }
 }

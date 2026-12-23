@@ -2,7 +2,6 @@ package io.github.otaskannoy.linechatarchiver
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -228,7 +227,8 @@ class MainActivity : Activity() {
     private fun openSettings(intent: Intent) {
         try {
             startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
+        } catch (e: Exception) {
+            // 画面がない場合のほか、端末側の制限で SecurityException になる場合もある。
             Toast.makeText(this, R.string.settings_open_failed, Toast.LENGTH_LONG).show()
         }
     }

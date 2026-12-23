@@ -14,9 +14,9 @@ object Phase0ProbeLogger {
     fun formatEntry(probeId: String, event: String, fields: Map<String, Any?> = emptyMap()): String {
         val json = JSONObject()
         for ((key, value) in fields) {
-            // JSONObject は NaN / Infinity を受け付けないため文字列にする
+            // JSONObject は NaN / Infinity を受け付けないため null にする
             val nonFinite = (value is Double && !value.isFinite()) || (value is Float && !value.isFinite())
-            json.put(key, if (nonFinite) value.toString() else value ?: JSONObject.NULL)
+            json.put(key, if (nonFinite) JSONObject.NULL else value ?: JSONObject.NULL)
         }
         json.put("probeId", probeId)
         json.put("event", event)

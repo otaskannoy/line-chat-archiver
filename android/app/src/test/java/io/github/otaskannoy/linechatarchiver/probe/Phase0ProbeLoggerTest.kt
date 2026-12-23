@@ -33,4 +33,38 @@ class Phase0ProbeLoggerTest {
         assertTrue(json.has("err"))
         assertEquals(JSONObject.NULL, json.get("err"))
     }
+
+    @Test
+    fun formatEntry_nonFiniteValues_becomeJsonNull() {
+        val line = Phase0ProbeLogger.formatEntry(
+            "P0-3",
+            "diff",
+            mapOf(
+                "nan" to Double.NaN,
+                "positiveInfinity" to Double.POSITIVE_INFINITY,
+                "negativeInfinity" to Float.NEGATIVE_INFINITY,
+            ),
+        )
+
+        val json = JSONObject(line)
+        for (key in listOf("nan", "positiveInfinity", "negativeInfinity")) {
+            assertTrue(json.has(key))
+            assertEquals(JSONObject.NULL, json.get(key))
+        }
+    }
+
+    @Test
+    fun log_keepsOnlyLatest200Lines() {
+        Phase0ProbeLogger.clearBuffer()
+        try {
+            val lines = (1..205).map { Phase0ProbeLogger.log("P0-1", "buffer", mapOf("index" to it)) }
+
+            val recent = Phase0ProbeLogger.recentLines(300)
+
+            assertEquals(200, recent.size)
+            assertEquals(lines.takeLast(200), recent)
+        } finally {
+            Phase0ProbeLogger.clearBuffer()
+        }
+    }
 }

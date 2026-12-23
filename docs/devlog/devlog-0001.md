@@ -856,3 +856,22 @@
 
 - 今回の 5 回のワーカー指示出し（`P0-0-CORE`, `P0-0-PROBE`, `P0-0-TESTS`, `AUDIT-P0-0`, `FIX-P0-0-PROBE`）をすべて `write_file`＋コマンド置換・リダイレクト・連結なしの単独 `herdr agent prompt` コマンドで実行し、全件正常完了した。
 - 既知の軽微事項・注意：`android.useAndroidX=false` 非推奨警告（AGP 10 削除予定）、`AUDIT-P0-0` 軽微 7 件、`P0-10` 2 引数 `registerReceiver` の実機確認、`P0-4` Release 署名 APK 準備、`adb install` 時の Play プロテクト確認（開発者向けオプション「USB 経由でインストールされたアプリを確認する」で制御可能）。
+
+## user-20261223-revpr11
+
+- 日時：2026-12-23 19:58 +09:00
+- 担当：ユーザー（統括・ビルド・記録：Antigravity / Gemini Neon、修正：Claude Code / Opus 5.6・Sonnet 5.6×2）
+- テーマ：PR #11 レビュー指摘対応（Muse Major 1・Medium 4・Low 7、Bot 3 件）と Pixel 7 再導入
+- 作業識別子：phase0, p0-0, review
+- 確認した統合先のコミット：`ec16a29`（`feat/p0-0-android-probe`）
+- 前提・参照：[user-20261223-p00app](#user-20261223-p00app)、PR [#11](https://github.com/otaskannoy/line-chat-archiver/pull/11)
+- 引継ぎ：PR #11 を push し `/gemini review` を投稿済み（未マージ）。Pixel 7 には最新版 Debug APK が導入済みのため、そのまま `P0-1`〜`P0-10` 実機計測を開始可能。
+
+### [FACT] 修正内容と検証結果
+
+- 作業記録：`worklog-REV-PR11-CORE.md`（Opus 5.6、22 秒）、`worklog-REV-PR11-PROBE.md`（Sonnet 5.6、39 秒）、`worklog-REV-PR11-DOCSTEST.md`（Sonnet 5.6、46 秒）。
+- `MainActivity.kt` / `CaptureAccessibilityService.kt`：`openSettings` で `SecurityException` を含む `Exception` を捕捉（Bot #2）、`takeScreenshot` 呼び出しを `try/catch (IllegalStateException)` で保護し例外型名のみログ出力（Bot #3）。
+- `Phase0ProbeController.kt`：`BASE_FLAGS` に `FLAG_NOT_TOUCH_MODAL` を明示（Muse Major #1。注：Android 仕様上 `FLAG_NOT_FOCUSABLE` は同フラグを暗黙包含する旨も記録）、`hide()` の `removeView` で `IllegalArgumentException` 捕捉（Bot #1）、`P0-10` に `INVIS` 3 モード（`NONE` / `BLINK` / `ALWAYS` 60 秒自動復帰、Muse Medium #2）、`P0-6` を各方式 5 回交互計 10 回へ増強（Muse Medium #3）、`P0-9` で `full`＋`captureRoi` 切り出しの両方計測・`runsMs` 出力（Muse Medium #5）、`runP03` の `params == null` 終了・ドラッグ画面内クランプ・`fail()` 例外型名化（Muse Low）。
+- `Phase0ProbeLogger.kt` / テスト / `android/README.md`：非有限 Float/Double の `JSONObject.NULL` 変換、非有限値・200 行上限・空/フラット配列テスト追加、個人 Windows パス除去、`P0-1`/`P0-3`/`P0-6`/`P0-9`/`P0-10` の計測前提・目視確認手順を追記。
+- `gradle-wrapper.properties`：Gradle 9.9.4 公式 `distributionSha256Sum` を追加。
+- ビルド・テスト・実機：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 41s`、JUnit `TOTAL: tests=26, failures=0, errors=0, skipped=0`（22 → 26）、Pixel 7 `adb.exe install -r` → `Success`。

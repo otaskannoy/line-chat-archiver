@@ -36,6 +36,19 @@ class Phase0MathTest {
     }
 
     @Test
+    fun estimateRowSadDy_emptyArrays_returnZero() {
+        assertEquals(0, Phase0Math.estimateRowSadDy(FloatArray(0), FloatArray(0), -5, 5))
+    }
+
+    @Test
+    fun estimateRowSadDy_flatArrays_preferZero() {
+        // 全行同値ではどの dy も同点になるため、|dy| が最小の 0 になる
+        val flat = FloatArray(200) { 128f }
+
+        assertEquals(0, Phase0Math.estimateRowSadDy(flat, flat.copyOf(), -60, 60))
+    }
+
+    @Test
     fun estimateRowSadDy_sizeMismatch_throws() {
         assertThrows(IllegalArgumentException::class.java) {
             Phase0Math.estimateRowSadDy(FloatArray(10), FloatArray(11), -5, 5)

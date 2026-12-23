@@ -66,25 +66,31 @@ class CaptureAccessibilityService : AccessibilityService() {
             onResult(null, AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR)
             return
         }
-        takeScreenshot(
-            Display.DEFAULT_DISPLAY,
-            mainExecutor,
-            object : AccessibilityService.TakeScreenshotCallback {
-                override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
-                    // onResult は変換処理の外で呼び、呼び出し側の例外による二重通知を防ぐ。
-                    val copy = copyToSoftwareBitmap(screenshot)
-                    if (copy != null) {
-                        onResult(copy, null)
-                    } else {
-                        onResult(null, AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR)
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                        // onResult は変換処理の外で呼び、呼び出し側の例外による二重通知を防ぐ。
+                        val copy = copyToSoftwareBitmap(screenshot)
+                        if (copy != null) {
+                            onResult(copy, null)
+                        } else {
+                            onResult(null, AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR)
+                        }
                     }
-                }
 
-                override fun onFailure(errorCode: Int) {
-                    onResult(null, errorCode)
-                }
-            },
-        )
+                    override fun onFailure(errorCode: Int) {
+                        onResult(null, errorCode)
+                    }
+                },
+            )
+        } catch (e: IllegalStateException) {
+            // 接続確認の直後に切断された場合。結果は mainExecutor 経由で後から届くため、二重通知にはならない。
+            Log.w(TAG, "takeScreenshot failed: ${e.javaClass.simpleName}")
+            onResult(null, AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR)
+        }
     }
 
     /** 変換の成否にかかわらず `hardwareBuffer` とラップ用 Bitmap を解放する。 */
