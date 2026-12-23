@@ -895,3 +895,35 @@
 ### [DECISION] `/gemini review` 後の 5 分自動取得ルール
 
 - [AGENTS.md](../../AGENTS.md) に、`/gemini review` コメント投稿後は 5 分（300 秒）のタイマー（`schedule` 等）を予約し、経過後に自動で PR のレビュー・コメントを取得して報告する運用を追記。
+
+## user-20261223-p0done
+
+- 日時：2026-12-23 20:50 +09:00
+- 担当：ユーザー（実機操作・承認）、統括・ログ解析・記録：Antigravity / Gemini Neon
+- テーマ：Phase 0 実機検証（`P0-1`〜`P0-10`・Issue #5）完了とパラメータ確定
+- 作業識別子：phase0, issue-5, step1
+- 確認した統合先のコミット：`897b468`（`main`）
+- 前提・参照：[user-20261223-mrgp11](#user-20261223-mrgp11)、Issue [#5](https://github.com/otaskannoy/line-chat-archiver/issues/5)、[docs/plan.md](../plan.md)
+- 引継ぎ：Phase 0 確定表を反映し Issue #5 をクローズ。続けて Step 1（PR-S1A：`S1-3`/`S1-5`/`S1-6`/`S1-7` コア → PR-S1B：`S1-1`/`S1-2`/`S1-4`/`S1-7` UI/SAF）の自律実装へ着手。
+
+### [FACT] 実機計測結果（Pixel 7 / Android 17 / API 37 / 1080×2400 / densityDpi 460 / LINE `26.20.0`）
+
+- 端末シリアル番号・トーク本文は非記載。
+- **`P0-1` 最短撮影間隔**：`delay=0ms` 1/10、`200ms` 7/10（`errorCode=3`）、`400ms` **10/10 成功**（所要平均 `121.2ms`、`82〜176ms`）。
+- **`P0-2` オーバーレイ写り込み**：表示時 `4761/4761 px`、`INVISIBLE` 時 **`0/4761 px`**。
+- **`P0-3` 輝度最小化**：2 回とも目視で暗転確認、`259,200 px` で `controlMaxChannelDiff=0` / **`dimMaxChannelDiff=0`**。
+- **`P0-4` `adb pull`**：Debug 版成功（`28 bytes / 0.004〜0.009s`）。Release 版は署名鍵導入時に追加確認。
+- **`P0-5` 制限付き設定**：`adb install` 経由ではブロックなし（直接 APK 導入時の案内は維持）。
+- **`P0-6` 終端ホールド A/B**（`plannedDy=711px`、窓 `533〜889px`）：単一ストローク `919/916/913/920/919px`（**0/5 窓外**）vs `continueStroke()` 分割 `686/683/672/670/683px`（**5/5 窓内**）。
+- **`P0-7` 誤タップ・長押し誤爆**：写真・リンク・スタンプ上で 5/5 完了、**誤爆 0 回**。
+- **`P0-8` 日付バッジ・静止時間**：`351ms` `diff=0` → `702ms` `0.0005` → **`1052〜1054ms` `0.318`（消滅完了）** → **`1403ms` `diff=0`（完全静止）**。目視バッジ消滅は約 0.5 秒だが描画更新は 1054ms 付近。
+- **`P0-9` WebP / PNG 比較**：`captureRoi`（1080×2052）`WEBP_LOSSLESS` q=0 `88.0ms/540KB`、q=50 **`102.5ms/522KB`**、q=100 `230.5ms/433KB`、`PNG` `203.6ms/580KB`。`full`（1080×2400）q=0 `111.8ms/646KB`、q=50 `118.6ms/624KB`、q=100 `255.7ms/490KB`、PNG `226.2ms/623KB`。
+- **`P0-10` 画面消灯防止（Issue #5）**：`adaptive_sleep=1`（画面アテンション）を避けた状態で検証。待機中は 30 秒で正常に自動ロック＆解除後パネル残存。一方、**`INVIS=常時60s` では `FLAG_KEEP_SCREEN_ON` が無効となりロックされ、解除後もパネルが非表示**になることを確認。
+
+### [DECISION] Step 1 採用パラメータ確定（ユーザー承認済み）
+
+- `settleWaitMs`: `900ms` → **`1300ms`**。
+- `imageFormat` / `quality`: **`WEBP_LOSSLESS` / `quality=50`**。
+- `P0-10` 消灯防止：停止ボタンとは分離し、**撮影中のみ `VISIBLE` かつ完全透明な 1×1 px 専用オーバーレイへ `FLAG_KEEP_SCREEN_ON` を常駐**（一時停止時は削除して自動ロック許容）。
+- `P0-6` スクロール方式：**`continueStroke()` 分割（400ms ドラッグ＋120ms 保持）**。
+- `P0-2` 写り込み対策：ROI 外配置＋撮影直前 `INVISIBLE` 化。`P0-3` 輝度最小化は省電力オプションとして採用可。

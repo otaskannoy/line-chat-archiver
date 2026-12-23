@@ -20,10 +20,10 @@
 | スクロール量 | ROI高さの38%（35〜40%）。通常時62%重なり、1フレーム欠損時も i↔i+2 で約24%重なり |
 | ドラッグ時間 | 400ms（350〜450ms） |
 | 終端ホールド | 120ms（100〜150ms）で慣性を殺してからリリース |
-| 静止待機 | 900ms（800〜1000ms）。フローティング日付バッジ消滅も待つ |
+| 静止待機 | 1300ms（Phase 0 実測：LINE 26.20.0 で日付バッジ消滅 1054ms・完全静止 1403ms。旧仮案 900ms から引上げ） |
 | 開始X座標 | 画面中央50% |
-| 撮影 | `AccessibilityService.takeScreenshot()`。最短間隔は断定せず実測。`ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT` 時は 300→600→1200ms バックオフで最大3回リトライ、超過で一時停止 |
-| 保存 | 最初の3枚および再開直後の1枚目はフル画面（`full`）、通常は余白付き `captureRoi`（上+120px / 下+60px目安）。`WEBP_LOSSLESS` 基本、遅ければ PNG 切替可 |
+| 撮影 | `AccessibilityService.takeScreenshot()`。最短間隔は Phase 0 実測で `delay=400ms` 以上安定（10/10 成功・平均 121ms）。`ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT` 時は 300→600→1200ms バックオフで最大3回リトライ、超過で一時停止 |
+| 保存 | 最初の3枚および再開直後の1枚目はフル画面（`full`）、通常は余白付き `captureRoi`（上+120px / 下+60px目安）。`WEBP_LOSSLESS`（`quality=50` 確定。Phase 0 実測 `captureRoi` 103ms / 522KB、PNG 比約 2 倍高速） |
 | ROI設定 | 画面高さ比率の初期枠をベースに、開始前オーバーレイの上下2本のガイド線で `baseRoi.top` / `baseRoi.bottom` を調整し `SharedPreferences` に保存して再利用 |
 | 転送 | `adb pull` 第一候補、無圧縮ZIP（500フレーム分割 `part001.zip`…、各パートにエクスポートマニフェスト `export/partNNN.json`、一時停止中のみ書き出し）＋SAF保存／共有を必須の代替として実装 |
 | 停止（OR） | ROI中央70%を64×128グレースケール化し平均絶対差 < 2.0 が2回連続（再開直後のスクロール前1枚目はカウント除外・再開時リセット）／最大フレーム数・最大撮影時間の上限／手動停止／空き容量・発熱・撮影リトライ超過。いずれも「完了」ではなく再開可能な一時停止（`event: "pause"`） |
@@ -83,8 +83,9 @@
 
 ## 割り込み・リソース対策
 
-- フローティング停止ボタンはROI外に配置し、撮影直前に一時 `INVISIBLE` 化も検討（写り込みは Phase 0 で確認）。
-- オーバーレイに `FLAG_KEEP_SCREEN_ON`。
+- フローティング停止ボタンは ROI 外に配置し、撮影直前に一時 `INVISIBLE` 化する（Phase 0 `P0-2` で写り込み `0/4761 px` を確認済み）。
+- 画面消灯・自動ロック防止：`View.INVISIBLE` 時は `FLAG_KEEP_SCREEN_ON` が効かないことが Phase 0 `P0-10`（Issue #5）で判明したため、**撮影中のみ `VISIBLE` かつ完全透明な 1×1 px オーバーレイ（`FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE | FLAG_KEEP_SCREEN_ON`）を常駐**させ、停止ボタンの `INVISIBLE` 化と分離する。一時停止時は削除して自動ロックを許容する。
+- 輝度最小化（`screenBrightness = 0.01f`）：Phase 0 `P0-3` で RGB 変化完全ゼロ（`259,200 px` で最大差 0）を確認済み。長時間撮影時の省電力オプションとして採用可。
 - 開始時にサイレントモード推奨を案内。通知の写り込みはPC側外れ値除去／i↔i+2復旧で吸収。
 - 空き容量1GB未満、または `PowerManager.getCurrentThermalStatus() >= THERMAL_STATUS_SEVERE` で自動一時停止。
 - `HardwareBuffer` / `Bitmap` は try-finally（`use`）で確実に解放。

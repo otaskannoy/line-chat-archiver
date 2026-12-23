@@ -121,9 +121,9 @@
 
 | フェーズ | 状態 | 主な成果物 | 合格条件・完了条件 | 依存 |
 | --- | --- | --- | --- | --- |
-| Phase 0 | 未着手（着手可） | `android/` 共通骨格＋`probe` パッケージ、実測ログ | 10 項目すべての実測値・判断結果を `devlog-0001.md` に記録し、第 7 節の確定表をすべて埋める | なし |
+| Phase 0 | 完了（Pixel 7 / Android 17 / LINE 26.20.0 で全 10 項目実測・確定表反映済み） | `android/` 共通骨格＋`probe` パッケージ、実測ログ | 10 項目すべての実測値・判断結果を `devlog-0001.md` に記録し、第 7 節の確定表をすべて埋める | なし |
 | Step 2（先行） | 完了（PR #6〜#9 マージ済み、`511 passed`） | `samples/minimal_v02/`、`stitcher/` 全機能・テスト | 合成データ（フォルダ/単一ZIP/分割ZIP）で継ぎ目ズレ 0 件、可変長 PDF・`report.json`・継ぎ目プレビュー・不正入力拒否が全件通る | なし |
-| Step 1 | 未着手（Phase 0 待ち） | `android/` 最小撮影ロガー | 実機 LINE で ROI ガイド線合わせ後 30 フレーム以上を誤爆・メモリリークなく撮影、最下部で自動一時停止、`adb pull` または分割対応 ZIP で転送できる | Phase 0 |
+| Step 1 | 着手可（Phase 0 完了済み） | `android/` 最小撮影ロガー | 実機 LINE で ROI ガイド線合わせ後 30 フレーム以上を誤爆・メモリリークなく撮影、最下部で自動一時停止、`adb pull` または分割対応 ZIP で転送できる | Phase 0 |
 | Step 3 | 未着手（Step 1・2 待ち） | 再開フロー・統合確認 | 数百フレーム完走、中断/クラッシュ再開（`full` アンカー＋最下部カウント除外）、プレビュー目視からの `adjustments.json` 微調整、PDF 出力が機能する | Step 1, Step 2 |
 
 ## 5. Phase 0: 実機検証タスク（今すぐ着手可）
@@ -205,25 +205,27 @@
 
 ### Phase 0 で確定するパラメータ表
 
+（実測環境：Pixel 7 / Android 17 / API 37 / 1080×2400 / densityDpi 460 / LINE `26.20.0`）
+
 | Phase 0 項目 | 確定対象 | 現状の仮案 | 確定結果 |
 | --- | --- | --- | --- |
-| `P0-1` | 撮影最短間隔・リトライ設定 | 300→600→1200ms バックオフ、最大 3 回 | 未確定 |
-| `P0-2` | オーバーレイ写り込み対策 | ROI 外配置（必要に応じ撮影直前 `INVISIBLE` 化） | 未確定 |
-| `P0-3` | 輝度最小化の採否 | RGB 変化なしなら検討、変化ありなら不採用 | 未確定 |
-| `P0-4` | 転送の第一経路 | `adb pull` 第一候補、分割対応 ZIP+SAF 必須代替 | 未確定 |
-| `P0-5` | サイドロード解除手順 | Android 13+ 制限付き設定解除手順の文書化 | 未確定 |
-| `P0-6` | 終端ホールド実装方式 | 単一ストローク vs `continueStroke()` 分割 | 未確定 |
-| `P0-7` | スワイプ開始座標・速度 | X=50%、ドラッグ 400ms、終端ホールド 120ms | 未確定 |
-| `P0-8` | `settleWaitMs` | 900ms（800〜1000ms） | 未確定 |
-| `P0-9` | `imageFormat` と保存 I/O 方式 | `WEBP_LOSSLESS`（遅延大なら `PNG`、必要時のみ上限付き非同期 I/O） | 未確定 |
-| `P0-10` | 画面タイムアウト・自動ロック対策 | オーバーレイ `FLAG_KEEP_SCREEN_ON`（`INVISIBLE` 時に切れるなら WakeLock 等）・一時停止中はロック許容 | 未確定 |
+| `P0-1` | 撮影最短間隔・リトライ設定 | 300→600→1200ms バックオフ、最大 3 回 | **確定**：`delay=400ms` で 10/10 成功（平均 121ms）。`0ms`=1/10、`200ms`=7/10（`errorCode=3`）。既存リトライ維持 |
+| `P0-2` | オーバーレイ写り込み対策 | ROI 外配置（必要に応じ撮影直前 `INVISIBLE` 化） | **確定**：表示時 `4761/4761` 写込、`INVISIBLE` 時 `0/4761`。ROI 外配置＋撮影直前 `INVISIBLE` 化を採用 |
+| `P0-3` | 輝度最小化の採否 | RGB 変化なしなら検討、変化ありなら不採用 | **確定（採用可）**：目視で暗転確認、`259,200 px`×2 回で `dimMaxChannelDiff=0`（省電力オプション） |
+| `P0-4` | 転送の第一経路 | `adb pull` 第一候補、分割対応 ZIP+SAF 必須代替 | **暫定確定**：Debug `adb pull` 成功（`28B / 0.004〜0.009s`）。Release 版は署名鍵導入時に追加確認。ZIP+SAF 必須代替維持 |
+| `P0-5` | サイドロード解除手順 | Android 13+ 制限付き設定解除手順の文書化 | **確定**：`adb install` 時は制限なし。直接 APK 導入時の解除案内は継続維持 |
+| `P0-6` | 終端ホールド実装方式 | 単一ストローク vs `continueStroke()` 分割 | **確定**：`continueStroke()` 分割（400ms+120ms 保持）。実測 `670〜686px`（5/5 窓内）。単一は `913〜920px`（0/5 窓外） |
+| `P0-7` | スワイプ開始座標・速度 | X=50%、ドラッグ 400ms、終端ホールド 120ms | **確定**：写真・リンク・スタンプ上で 5/5 完了・誤爆 0 回 |
+| `P0-8` | `settleWaitMs` | 900ms（800〜1000ms） | **確定**：`1300ms` へ引上げ（実測 `1052〜1054ms` でバッジ消滅、`1403ms` 完全静止） |
+| `P0-9` | `imageFormat` と保存 I/O 方式 | `WEBP_LOSSLESS`（遅延大なら `PNG`、必要時のみ上限付き非同期 I/O） | **確定**：`WEBP_LOSSLESS`（`quality=50`、`captureRoi` 実測 `103ms / 522KB`。PNG は `204ms / 580KB`） |
+| `P0-10` | 画面タイムアウト・自動ロック対策 | オーバーレイ `FLAG_KEEP_SCREEN_ON`（`INVISIBLE` 時に切れるなら WakeLock 等）・一時停止中はロック許容 | **確定**：`INVISIBLE` 時は `FLAG_KEEP_SCREEN_ON` が切れてロックされる。**撮影中のみ `VISIBLE`・完全透明 1×1 px 専用ビューへ `FLAG_KEEP_SCREEN_ON` を常駐**、一時停止時は削除してロック許容 |
 
 ### タスク一覧（`P0-0` の共通骨格上に実装）
 
-- [ ] `S1-1` `[Main]`: `RoiPrefs` と `OverlayController` 実装（画面比率の初期枠＋開始前オーバーレイの上下 2 本ガイド線ドラッグ調整＋`SharedPreferences` 保存、撮影中の ROI 外停止ボタン、`P0-10` 確定の消灯防止対策）
-- [ ] `S1-2` `[Main]`: `MainActivity` 実装（アクセシビリティ有効化導線、`P0-5` 解除手順案内、サイレントモード推奨案内、セッション一覧表示）
-- [ ] `S1-3` `[Main]`: `ScrollDispatcher` 実装（`baseRoi` 高さ 38% の下向きステップスクロール、`P0-6`・`P0-7` 確定方式）
-- [ ] `S1-4` `[Main]`: `CaptureAccessibilityService` 撮影ループと `takeScreenshot()` リトライ・`HardwareBuffer`/`Bitmap` 確実解放（`use`）
+- [ ] `S1-1` `[Main]`: `RoiPrefs` と `OverlayController` 実装（画面比率の初期枠＋開始前オーバーレイの上下 2 本ガイド線ドラッグ調整＋`SharedPreferences` 保存、撮影中の ROI 外停止ボタン＋撮影直前 `INVISIBLE` 化、撮影中のみ `VISIBLE` 透明 1×1 px `FLAG_KEEP_SCREEN_ON` 専用ビュー、省電力輝度最小化オプション）
+- [ ] `S1-2` `[Main]`: `MainActivity` 実装（アクセシビリティ有効化導線、`P0-5` 解除手順案内、サイレントモード推奨案内、設定 UI、セッション一覧表示）
+- [ ] `S1-3` `[Main]`: `ScrollDispatcher` 実装（`baseRoi` 高さ 38% の下向きステップスクロール、`continueStroke()` 400ms+120ms 確定方式）
+- [ ] `S1-4` `[Main]`: `CaptureAccessibilityService` 撮影ループと `takeScreenshot()` リトライ・`settleWaitMs=1300ms`・`WEBP_LOSSLESS q=50`・`HardwareBuffer`/`Bitmap` 確実解放（`use`）
 - [ ] `S1-5` `[Main]`: `FramePersistence` 実装（`session.json` 生成、`*.tmp`→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32［`%08x`, `Locale.US`］、先頭 3 枚 `full` / 通常 `captureRoi`）
 - [ ] `S1-6` `[Main]`: `BottomDetector` とリソース監視実装（`cropRect` 基準 `baseRoi` 中央 70% の 64×128 再利用バッファ MAD < 2.0 が 2 回連続、最大フレーム数［初期 1000・設定変更可］、最大時間、空き容量 1GB 未満、`THERMAL_STATUS_SEVERE` 以上、手動停止 → すべて `event: "pause"`＋`reason`）
 - [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…・全パートに `export/partNNN.json`・一時停止中のみ実行＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト（`P0-10` 消灯防止を含む）
