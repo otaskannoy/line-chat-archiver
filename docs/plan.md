@@ -224,10 +224,10 @@
 
 - [ ] `S1-1` `[Main]`: `RoiPrefs` と `OverlayController` 実装（画面比率の初期枠＋開始前オーバーレイの上下 2 本ガイド線ドラッグ調整＋`SharedPreferences` 保存、撮影中の ROI 外停止ボタン＋撮影直前 `INVISIBLE` 化、撮影中のみ `VISIBLE` 透明 1×1 px `FLAG_KEEP_SCREEN_ON` 専用ビュー、省電力輝度最小化オプション）
 - [ ] `S1-2` `[Main]`: `MainActivity` 実装（アクセシビリティ有効化導線、`P0-5` 解除手順案内、サイレントモード推奨案内、設定 UI、セッション一覧表示）
-- [ ] `S1-3` `[Main]`: `ScrollDispatcher` 実装（`baseRoi` 高さ 38% の下向きステップスクロール、`continueStroke()` 400ms+120ms 確定方式）
+- [x] `S1-3` `[Main]`: `ScrollDispatcher` 実装（`baseRoi` 高さ 38% の下向きステップスクロール、`continueStroke()` 400ms+120ms 確定方式）
 - [ ] `S1-4` `[Main]`: `CaptureAccessibilityService` 撮影ループと `takeScreenshot()` リトライ・`settleWaitMs=1300ms`・`WEBP_LOSSLESS q=50`・`HardwareBuffer`/`Bitmap` 確実解放（`use`）
-- [ ] `S1-5` `[Main]`: `FramePersistence` 実装（`session.json` 生成、`*.tmp`→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32［`%08x`, `Locale.US`］、先頭 3 枚 `full` / 通常 `captureRoi`）
-- [ ] `S1-6` `[Main]`: `BottomDetector` とリソース監視実装（`cropRect` 基準 `baseRoi` 中央 70% の 64×128 再利用バッファ MAD < 2.0 が 2 回連続、最大フレーム数［初期 1000・設定変更可］、最大時間、空き容量 1GB 未満、`THERMAL_STATUS_SEVERE` 以上、手動停止 → すべて `event: "pause"`＋`reason`）
+- [x] `S1-5` `[Main]`: `FramePersistence` 実装（`session.json` 生成、`*.tmp`→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32［`%08x`, `Locale.US`］、先頭 3 枚 `full` / 通常 `captureRoi`）
+- [x] `S1-6` `[Main]`: `BottomDetector` とリソース監視実装（`cropRect` 基準 `baseRoi` 中央 70% の 64×128 再利用バッファ MAD < 2.0 が 2 回連続、最大フレーム数［初期 1000・設定変更可］、最大時間、空き容量 1GB 未満、`THERMAL_STATUS_SEVERE` 以上、手動停止 → すべて `event: "pause"`＋`reason`）
 - [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…・全パートに `export/partNNN.json`・一時停止中のみ実行＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト（`P0-10` 消灯防止を含む）
 
 ## 8. Step 3: 長時間運用・再開・手動微調整（Step 1 + Step 2 統合）
