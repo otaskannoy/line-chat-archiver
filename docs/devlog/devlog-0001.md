@@ -1031,3 +1031,20 @@
 
 - **PR #12（`706ffd4`）**：`FramePersistence.writeFrame` の二重 `readCaptureLog` 呼び出しを単一 `synchronized(captureLock)` 内（重複検査→画像保存→JSONL 追記）へ統合、`ZipExporter` の `readFrames` / `writePartToStream`（パート 1）に `capture.jsonl` の `isFile` 検査を追加、`ZipExporter.moveReplacing` を `IOException` 捕捉＋`renameTo` フォールバックへ統一（`BUILD SUCCESSFUL in 31s`、`TOTAL: tests=72, failures=0, errors=0, skipped=0`）。
 - **PR #13（`feat/s1-ui-service`）**：`MainActivity.kt` に `deleteDocumentAsync` を追加し、`onActivityResult` のメインスレッド呼び出し 2 箇所を `ioExecutor` へ移行（`writeExportPart` のバックグラウンド `finally` 内の同期削除は維持）。
+
+## user-20261223-mrgs1
+
+- 日時：2026-12-23 22:02 +09:00
+- 担当：ユーザー（承認）、統括・マージ・記録：Antigravity / Gemini Neon
+- テーマ：PR #12（PR-S1A）・PR #13（PR-S1B）の `main` マージ完了と `AGENTS.md` レビュー確認タイマー短縮（180 秒）
+- 作業識別子：step1-android, pr-s1a, pr-s1b, ops
+- 確認した統合先のコミット：`4f5a43a`（`main`、PR #12・#13 マージ済み）
+- 前提・参照：[user-20261223-s1real35](#user-20261223-s1real35)、PR [#12](https://github.com/otaskannoy/line-chat-archiver/pull/12)、PR [#13](https://github.com/otaskannoy/line-chat-archiver/pull/13)
+- 引継ぎ：Step 1 本体（`S1-1`〜`S1-6` および `S1-7` 実装＋Pixel 7 35 枚完走）が `main` に統合済み。次は `S1-7` 残確認（再開フロー／SAF ZIP 保存・PC `stitcher` 結合）または Step 3。
+
+### [FACT] マージ結果と収束判断
+
+- `AGENTS.md` 更新（`3b600d7`）：`/gemini review` 投稿後の自動確認タイマーを **5 分（300 秒）→ 3 分（180 秒）** へ変更。
+- PR [#12](https://github.com/otaskannoy/line-chat-archiver/pull/12)（`76e8144`、`feat/s1-core-logic` → `main`）：最終 `/gemini review` 3 件（`writeFrame` の `readCaptureLog`・`readSessionMeta` の必須検証・`writePartToStream` 単体ガード）はいずれも非ブロッカー・設計どおりのため収束させて Merge commit でマージし、リモート／ローカルブランチを削除済み。
+- PR [#13](https://github.com/otaskannoy/line-chat-archiver/pull/13)（`4f5a43a`、`feat/s1-ui-service` → `main` へリターゲット後）：最終 `/gemini review` 1 件（`resumeSession` の `readSessionMeta`）は非ブロッカーとして留保し、Merge commit でマージしてリモート／ローカルブランチを削除済み。
+- 留保・実機フォローアップ項目：撮影中の他アプリ／ホーム切替停止（Muse M1）、1×1 透明ウィンドウ上 `screenBrightness=0.01f` の実効性（Muse M2）、`ZipExporter.writePartToStream` 単体の一時停止チェック（Step 3 以降で検討）。
