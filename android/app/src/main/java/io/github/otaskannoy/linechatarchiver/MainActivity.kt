@@ -3,6 +3,7 @@ package io.github.otaskannoy.linechatarchiver
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ContentResolver
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -28,6 +29,7 @@ import android.widget.Toast
 import io.github.otaskannoy.linechatarchiver.probe.Phase0ProbeLogger
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -475,7 +477,7 @@ class MainActivity : Activity() {
             var completed = false
             try {
                 check(isUnchanged(export)) { "session changed" }
-                val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("no output stream")
+                val stream = openOutputStreamForWrite(resolver, uri)
                 stream.use { ZipExporter.writePartToStream(export.sessionDir, part, export.plan, it) }
                 check(isUnchanged(export)) { "session changed" }
                 completed = true
@@ -496,6 +498,19 @@ class MainActivity : Activity() {
                 },
             )
         }
+    }
+
+    private fun openOutputStreamForWrite(resolver: ContentResolver, uri: Uri): OutputStream {
+        // Android 10+ の一部プロバイダは "w" で切り詰めないため "wt" を優先し、
+        // 非対応プロバイダで例外になったときのみ "w" へフォールバックする。
+        val stream = try {
+            resolver.openOutputStream(uri, "wt")
+        } catch (e: IllegalArgumentException) {
+            resolver.openOutputStream(uri, "w")
+        } catch (e: UnsupportedOperationException) {
+            resolver.openOutputStream(uri, "w")
+        }
+        return stream ?: throw IOException("no output stream")
     }
 
     private fun onPartSaved(export: PendingExport) {

@@ -86,7 +86,7 @@ class OverlayController(private val service: AccessibilityService) {
     fun showResumePrompt(onResume: () -> Unit, onCancel: () -> Unit): Boolean {
         hideResumePrompt()
         val message = TextView(themedContext).apply {
-            text = "LINE で続きのトーク画面を開いてから\n「再開」を押してください"
+            text = themedContext.getString(R.string.overlay_resume_message)
             setTextColor(Color.BLACK)
             textSize = 14f
             gravity = Gravity.CENTER
@@ -94,13 +94,13 @@ class OverlayController(private val service: AccessibilityService) {
         val buttons = LinearLayout(themedContext).apply {
             gravity = Gravity.CENTER
             addView(
-                panelButton(themedContext, "キャンセル") {
+                panelButton(themedContext, themedContext.getString(R.string.overlay_cancel)) {
                     hideResumePrompt()
                     onCancel()
                 },
             )
             addView(
-                panelButton(themedContext, "再開") {
+                panelButton(themedContext, themedContext.getString(R.string.overlay_resume)) {
                     hideResumePrompt()
                     onResume()
                 },
@@ -151,7 +151,7 @@ class OverlayController(private val service: AccessibilityService) {
         }
 
         val view = TextView(themedContext).apply {
-            text = stopLabel("撮影中")
+            text = stopLabel(themedContext.getString(R.string.overlay_stop_initial_status))
             textSize = 14f
             setTextColor(Color.WHITE)
             setBackgroundColor(STOP_COLOR)
@@ -189,7 +189,8 @@ class OverlayController(private val service: AccessibilityService) {
         stopButton = null
     }
 
-    private fun stopLabel(status: String) = "■ 停止  $status"
+    private fun stopLabel(status: String) =
+        themedContext.getString(R.string.overlay_stop_label, status)
 
     // ---- 撮影中の消灯防止 ----
 
@@ -383,8 +384,8 @@ private class RoiAdjusterView(
 
         val buttons = LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            addView(panelButton(context, "キャンセル") { onCancel() })
-            addView(panelButton(context, "開始") { onStart(topRatio, bottomRatio) })
+            addView(panelButton(context, context.getString(R.string.overlay_cancel)) { onCancel() })
+            addView(panelButton(context, context.getString(R.string.overlay_start)) { onStart(topRatio, bottomRatio) })
         }
         panel.addView(infoView)
         panel.addView(buttons)
@@ -454,9 +455,13 @@ private class RoiAdjusterView(
     private fun refresh() {
         if (width == 0 || height == 0) return
         val roi = RoiPrefs.computeBaseRoi(width, height, topRatio, bottomRatio)
-        infoView.text = "2 本の線をドラッグして撮影範囲を調整\n" +
-            "上端 ${roi.top} px / 下端 ${roi.bottom} px（高さ ${roi.height} px）\n" +
-            "スクロール量 ${RoiPrefs.computePlannedDy(roi)} px"
+        infoView.text = context.getString(
+            R.string.roi_adjust_info,
+            roi.top,
+            roi.bottom,
+            roi.height,
+            RoiPrefs.computePlannedDy(roi),
+        )
         positionPanel()
         invalidate()
     }

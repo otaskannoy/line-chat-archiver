@@ -25,6 +25,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
@@ -50,7 +51,7 @@ class CaptureAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /** ファイル I/O・エンコード・最下部判定を直列に実行する。 */
-    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     /** [ioExecutor] 上でのみ使う。 */
     private val bottomDetector = BottomDetector()
@@ -116,6 +117,9 @@ class CaptureAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        if (ioExecutor.isShutdown) {
+            ioExecutor = Executors.newSingleThreadExecutor()
+        }
         instance = this
     }
 

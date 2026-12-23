@@ -84,4 +84,12 @@
     <string name="export_interrupted">画面が切り替わったため ZIP 保存が中断されました。最初からやり直してください。</string>
     <string name="export_interrupted_progress">（保存を確認できたのは %1$d/%2$d パート）</string>
     <string name="export_delete_failed">書きかけのファイルを削除できませんでした。保存先で手動で削除してください。</string>
+
+    <string name="overlay_resume_message">LINE で続きのトーク画面を開いてから\n「再開」を押してください</string>
+    <string name="overlay_cancel">キャンセル</string>
+    <string name="overlay_resume">再開</string>
+    <string name="overlay_start">開始</string>
+    <string name="overlay_stop_initial_status">撮影中</string>
+    <string name="overlay_stop_label">■ 停止  %1$s</string>
+    <string name="roi_adjust_info">2 本の線をドラッグして撮影範囲を調整\n上端 %1$d px / 下端 %2$d px（高さ %3$d px）\nスクロール量 %4$d px</string>
 </resources>

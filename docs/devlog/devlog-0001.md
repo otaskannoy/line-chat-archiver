@@ -980,3 +980,30 @@
 - 残課題（非ブロッカー・実機確認項目）：
   - 撮影中のホーム操作・他アプリ切替の自動停止（`TYPE_WINDOW_STATE_CHANGED` パッケージ判定）は、誤停止リスク回避のため実機確認後に要否判断する。
   - `OverlayController` の `dimScreen`（1×1 ウィンドウ上の `screenBrightness=0.01f`）実効性と、再開パネル・新規開始の `moveTaskToBack` 戻り先の挙動を実機で確認する。
+
+## user-20261223-revs1ab
+
+- 日時：2026-12-23 21:41 +09:00
+- 担当：ユーザー（承認）、統括・修正・ビルド・実機導入・記録：Antigravity / Gemini Neon
+- テーマ：PR #12（PR-S1A）・PR #13（PR-S1B）レビュー指摘対応（Muse・`gemini-code-assist`）と再ビルド・Pixel 7 再導入
+- 作業識別子：step1-android, pr-s1a, pr-s1b, review
+- 確認した統合先のコミット：`2dab8e1`（`feat/s1-core-logic`）、リベース後の `feat/s1-ui-service`
+- 前提・参照：[user-20261223-prs1b](#user-20261223-prs1b)、PR [#12](https://github.com/otaskannoy/line-chat-archiver/pull/12)、PR [#13](https://github.com/otaskannoy/line-chat-archiver/pull/13)
+- 引継ぎ：両 PR を更新し `/gemini review` を投稿・5 分後自動確認タイマーを予約済み（未マージ）。次はレビュー再確認と Pixel 7 実機 LINE 30 フレーム以上完走テスト（`S1-7`）。
+
+### [FACT] 修正内容と検証結果
+
+- **PR #12（`feat/s1-core-logic`、`2dab8e1`）**：
+  - `FramePersistence.kt`：`writeFrame` で画像ファイル有無によらず `frameIndexes` を検査＆`captureLock` 内追記直前に再検査（Muse Medium 1）、`imageFormat` 一致・`cropRect` 画面内＆`cropRect ⊇ baseRoi` を検証（Muse Medium 2）、`readCaptureLog` 全体を `captureLock` 同期化（Bot High #1）＆JSONL 必須フィールド型・値検証を追加（Muse Medium 3）、クラス KDoc に単一ライター前提を明記。
+  - `FramePersistenceTest.kt`：画像欠損・記録済み index 拒否、`imageFormat` 不一致、`cropRect` 不正、意味的に壊れた中間 JSONL 行拒否の 4 テストを追加（22 → 26）。
+  - `ZipExporter.kt`：`NonClosingOutputStream` を `FilterOutputStream` から `OutputStream` 直接継承へ変更（Bot Medium #2）。
+  - `docs/plan.md` の `S1-7`（Bot Medium #3）は SAF UI と実機 30 フレーム完走テストを含むため `[ ]` 維持。
+  - ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 31s`、JUnit `TOTAL: tests=72, failures=0, errors=0, skipped=0`。
+- **PR #13（`feat/s1-ui-service`、PR #12 上へリベース＋修正）**：
+  - `MainActivity.kt`：`openOutputStreamForWrite` を追加し、`"wt"` で `IllegalArgumentException`/`UnsupportedOperationException` 時に `"w"` へフォールバック（Bot Medium #1）。
+  - `strings.xml` / `OverlayController.kt`：ハードコード文字列 7 件を `strings.xml` へ抽出（Bot Medium #2/#3）。
+  - `CaptureAccessibilityService.kt`：`ioExecutor` を `var` 化し、`onServiceConnected()` で終了済みなら再生成（Muse Low）。
+  - `OverlayControllerTest.kt`（新規）：`normalizeRatios`・`computeStopButtonBand` の境界テスト 5 件を追加（`widest()` は上下同幅で下側を返す仕様に合わせて期待値確定）。
+  - ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 24s`、JUnit `TOTAL: tests=77, failures=0, errors=0, skipped=0`。
+  - Muse Medium 1（他アプリ／ホーム切替停止）・2（`dimScreen` 実効性）は予定どおり実機確認後に判断。
+  - Pixel 7 再導入：`adb.exe install -r` → `Performing Streamed Install / Success`（端末シリアル番号非記載）。
