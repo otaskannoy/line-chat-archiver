@@ -953,3 +953,81 @@
 - 注：`ScrollDispatcher`/`BottomDetector`/`ResourceMonitor` は `w6:p3` 自身の実装のため自己点検扱い。
 - 中 1：`FramePersistence.writeFrame` へ `meta` 照合（`cropRect` 画面内＆`baseRoi` 包含、`imageFormat` 一致）を追加するとさらに堅牢。
 - 中 2：`ZipExporter.writePartToStream` にも一時停止状態のチェックを追加する（`S1-2` 結合時に必須対応予定）。
+
+## user-20261223-prs1b
+
+- 日時：2026-12-23 21:12 +09:00
+- 担当：ユーザー（統括・ビルド・実機導入・記録：Antigravity / Gemini Neon、`S1-1` OVERLAY・修正：Claude Code / Opus 5.6、`S1-4` SERVICE・修正・UI 監査：Claude Code / Sonnet 5.6、`S1-2`/`S1-7` UI・修正・SVC 監査：Claude Code / Sonnet 5.6）
+- テーマ：Step 1 PR-S1B（`S1-1`/`S1-2`/`S1-4`/`S1-7` オーバーレイ・撮影ループ・SAF UI）実装・クロスチェック監査修正・Pixel 7 導入
+- 作業識別子：step1-android, s1-1, s1-2, s1-4, s1-7, pr-s1b
+- 確認した統合先のコミット：`6b8d203`（`feat/s1-core-logic` → `feat/s1-ui-service`）
+- 前提・参照：[user-20261223-prs1a](#user-20261223-prs1a)、PR [#12](https://github.com/otaskannoy/line-chat-archiver/pull/12)
+- 引継ぎ：PR-S1B を `feat/s1-core-logic` 向けに作成（未マージ）。次はユーザーが Pixel 7 上で LINE 30 フレーム以上の完走テスト（`S1-7`、および再開・分割 ZIP 保存）を実施する。
+
+### [FACT] 並列実装・クロスチェック監査・修正結果
+
+- 並列実装（3 ワーカー）：`worklog-S1B-OVERLAY.md`（Opus 5.6、2 分 24 秒：`RoiPrefs.kt`・`OverlayController.kt`）、`worklog-S1B-SERVICE.md`（Sonnet 5.6、2 分 46 秒：`CaptureAccessibilityService.kt`）、`worklog-S1B-UI.md`（Sonnet 5.6、2 分 24 秒：`MainActivity.kt`・`strings.xml`）。
+- 初回ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 35s`**、JUnit XML **`TOTAL: tests=68, failures=0, errors=0, skipped=0`**。
+- 読み取り専用クロスチェック監査：
+  - `worklog-AUDIT-S1B-UI.md`（Sonnet 5.6 / `w6:p3`）：Critical 1 / Medium 2 / Low 6（C1：再開時の 3 秒自動撮影が LINE 以外を誤撮影する恐れ、M1：画面再生成時の分割保存中断通知なし、M2：新規開始の `moveTaskToBack` 依存）。
+  - `worklog-AUDIT-S1B-SVC.md`（Sonnet 5.6 / `w6:p4`）：Critical 0 / Medium 3 / Low 6（M1：消灯・他アプリ切替で停止しない、M2：ジェスチャ連続失敗で停止しない、M3：再開 1 枚目にトースト写り込み懸念）。`HardwareBuffer`/`Bitmap` 解放・1×1 px 透明 `VISIBLE` `FLAG_KEEP_SCREEN_ON` 分離・`pause` 追記後の `PAUSED` 遷移・個人情報ログなしを確認。
+- 並列修正（3 ワーカー）：`worklog-S1B-FIX-OVERLAY.md`（Opus 5.6、50 秒）、`worklog-S1B-FIX-SERVICE.md`（Sonnet 5.6、1 分 15 秒）、`worklog-S1B-FIX-UI.md`（Sonnet 5.6、1 分 0 秒）。
+  - 再開確認フローティングパネル（`OverlayController.showResumePrompt` / `CaptureState.WAITING_RESUME`）を追加し、LINE を開いてから「再開」を押すまで撮影しない方式へ変更（`1300ms` 待機後 `full` アンカー撮影、トーストは `LENGTH_SHORT`）。
+  - 撮影中の `ACTION_SCREEN_OFF` 受信で `other` / `screen_off` 一時停止、ジェスチャ 3 回連続失敗で `other` / `gesture_failed` 一時停止、撮影前非表示待ちを `120ms` に統一、`addView` の `RuntimeException` 捕捉・キャンセル時の直前状態復帰、`onSaveInstanceState` による分割保存中断案内、ZIP 書き込み `completed`＋`finally` クリーンアップを追加。
+- 修正後ビルド・テスト・実機導入：
+  - `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 33s`**、JUnit XML **`TOTAL: tests=68, failures=0, errors=0, skipped=0`**。
+  - Pixel 7 へ `adb.exe install -r` → **`Performing Streamed Install / Success`**（端末シリアル番号非記載）。
+- 残課題（非ブロッカー・実機確認項目）：
+  - 撮影中のホーム操作・他アプリ切替の自動停止（`TYPE_WINDOW_STATE_CHANGED` パッケージ判定）は、誤停止リスク回避のため実機確認後に要否判断する。
+  - `OverlayController` の `dimScreen`（1×1 ウィンドウ上の `screenBrightness=0.01f`）実効性と、再開パネル・新規開始の `moveTaskToBack` 戻り先の挙動を実機で確認する。
+
+## user-20261223-revs1ab
+
+- 日時：2026-12-23 21:41 +09:00
+- 担当：ユーザー（承認）、統括・修正・ビルド・実機導入・記録：Antigravity / Gemini Neon
+- テーマ：PR #12（PR-S1A）・PR #13（PR-S1B）レビュー指摘対応（Muse・`gemini-code-assist`）と再ビルド・Pixel 7 再導入
+- 作業識別子：step1-android, pr-s1a, pr-s1b, review
+- 確認した統合先のコミット：`2dab8e1`（`feat/s1-core-logic`）、リベース後の `feat/s1-ui-service`
+- 前提・参照：[user-20261223-prs1b](#user-20261223-prs1b)、PR [#12](https://github.com/otaskannoy/line-chat-archiver/pull/12)、PR [#13](https://github.com/otaskannoy/line-chat-archiver/pull/13)
+- 引継ぎ：両 PR を更新し `/gemini review` を投稿・5 分後自動確認タイマーを予約済み（未マージ）。次はレビュー再確認と Pixel 7 実機 LINE 30 フレーム以上完走テスト（`S1-7`）。
+
+### [FACT] 修正内容と検証結果
+
+- **PR #12（`feat/s1-core-logic`、`2dab8e1`）**：
+  - `FramePersistence.kt`：`writeFrame` で画像ファイル有無によらず `frameIndexes` を検査＆`captureLock` 内追記直前に再検査（Muse Medium 1）、`imageFormat` 一致・`cropRect` 画面内＆`cropRect ⊇ baseRoi` を検証（Muse Medium 2）、`readCaptureLog` 全体を `captureLock` 同期化（Bot High #1）＆JSONL 必須フィールド型・値検証を追加（Muse Medium 3）、クラス KDoc に単一ライター前提を明記。
+  - `FramePersistenceTest.kt`：画像欠損・記録済み index 拒否、`imageFormat` 不一致、`cropRect` 不正、意味的に壊れた中間 JSONL 行拒否の 4 テストを追加（22 → 26）。
+  - `ZipExporter.kt`：`NonClosingOutputStream` を `FilterOutputStream` から `OutputStream` 直接継承へ変更（Bot Medium #2）。
+  - `docs/plan.md` の `S1-7`（Bot Medium #3）は SAF UI と実機 30 フレーム完走テストを含むため `[ ]` 維持。
+  - ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 31s`、JUnit `TOTAL: tests=72, failures=0, errors=0, skipped=0`。
+- **PR #13（`feat/s1-ui-service`、PR #12 上へリベース＋修正）**：
+  - `MainActivity.kt`：`openOutputStreamForWrite` を追加し、`"wt"` で `IllegalArgumentException`/`UnsupportedOperationException` 時に `"w"` へフォールバック（Bot Medium #1）。
+  - `strings.xml` / `OverlayController.kt`：ハードコード文字列 7 件を `strings.xml` へ抽出（Bot Medium #2/#3）。
+  - `CaptureAccessibilityService.kt`：`ioExecutor` を `var` 化し、`onServiceConnected()` で終了済みなら再生成（Muse Low）。
+  - `OverlayControllerTest.kt`（新規）：`normalizeRatios`・`computeStopButtonBand` の境界テスト 5 件を追加（`widest()` は上下同幅で下側を返す仕様に合わせて期待値確定）。
+  - ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 24s`、JUnit `TOTAL: tests=77, failures=0, errors=0, skipped=0`。
+  - Muse Medium 1（他アプリ／ホーム切替停止）・2（`dimScreen` 実効性）は予定どおり実機確認後に判断。
+  - Pixel 7 再導入：`adb.exe install -r` → `Performing Streamed Install / Success`（端末シリアル番号非記載）。
+
+## user-20261223-s1real35
+
+- 日時：2026-12-23 21:55 +09:00
+- 担当：ユーザー（Pixel 7 実機操作・目視確認）、統括・修正・ビルド・実機導入・記録：Antigravity / Gemini Neon
+- テーマ：ROI 調整前フローティング案内パネル UX 修正、Pixel 7 実機 LINE 35 枚完走確認、PR #12/#13 第 2 回 `/gemini review` 修正
+- 作業識別子：step1-android, s1-7, pr-s1a, pr-s1b, review
+- 確認した統合先のコミット：`706ffd4`（`feat/s1-core-logic`）、リベース後の `feat/s1-ui-service`
+- 前提・参照：[user-20261223-revs1ab](#user-20261223-revs1ab)、PR [#12](https://github.com/otaskannoy/line-chat-archiver/pull/12)、PR [#13](https://github.com/otaskannoy/line-chat-archiver/pull/13)
+- 引継ぎ：両 PR へ push ＆ `/gemini review` 投稿・5 分後自動確認タイマー予約済み（未マージ）。残りの `S1-7` 確認は再開・SAF ZIP 転送。
+
+### [FACT] 実機 UX 発見と修正・35 フレーム完走結果
+
+- 実機 UX バグ（ユーザー発見）：ホーム画面から「ROI 調整して新規撮影開始」を押すと直前のホーム画面上に全画面 ROI 調整枠が被さり、LINE を開けなかった。
+- 修正（`OverlayController.kt`・`CaptureAccessibilityService.kt`・`strings.xml`）：再開確認パネルと共通の非全画面フローティングパネル `showRoiStartPrompt`（「LINE で撮影したいトーク画面を開いてから『範囲を調整』を押してください」／「範囲を調整」「キャンセル」）を追加し、LINE を開いてから全画面 ROI 調整へ進む動線へ変更。
+- **Pixel 7 実機 LINE 撮影結果**（端末シリアル番号・セッション ID・トーク本文・実画像は非記載）：
+  - 設定：`max_frames=35`、`baseRoi` `top=267 / bottom=2069`、`captureRoi` `top=147 / bottom=2129`、`plannedDy=684`、`WEBP_LOSSLESS`、`settleWaitMs=1300ms`。
+  - 結果：**35 枚完走**（`index 0〜2`: `full`、`index 3〜34`: `captureRoi`）、全枚 `status: "ok"`（エラー・リトライ 0 件）、所要約 **76 秒**（約 2.2 秒/枚）、`pause` / `reason: "max_frames"`（`lastFrameIndex: 34`）。
+  - 目視確認（ユーザー）：消灯・誤タップ・長押し誤爆いずれも問題なし。
+
+### [FACT] PR #12 / PR #13 第 2 回 `/gemini review` 修正
+
+- **PR #12（`706ffd4`）**：`FramePersistence.writeFrame` の二重 `readCaptureLog` 呼び出しを単一 `synchronized(captureLock)` 内（重複検査→画像保存→JSONL 追記）へ統合、`ZipExporter` の `readFrames` / `writePartToStream`（パート 1）に `capture.jsonl` の `isFile` 検査を追加、`ZipExporter.moveReplacing` を `IOException` 捕捉＋`renameTo` フォールバックへ統一（`BUILD SUCCESSFUL in 31s`、`TOTAL: tests=72, failures=0, errors=0, skipped=0`）。
+- **PR #13（`feat/s1-ui-service`）**：`MainActivity.kt` に `deleteDocumentAsync` を追加し、`onActivityResult` のメインスレッド呼び出し 2 箇所を `ioExecutor` へ移行（`writeExportPart` のバックグラウンド `finally` 内の同期削除は維持）。
