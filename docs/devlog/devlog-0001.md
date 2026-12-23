@@ -1007,3 +1007,27 @@
   - ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 24s`、JUnit `TOTAL: tests=77, failures=0, errors=0, skipped=0`。
   - Muse Medium 1（他アプリ／ホーム切替停止）・2（`dimScreen` 実効性）は予定どおり実機確認後に判断。
   - Pixel 7 再導入：`adb.exe install -r` → `Performing Streamed Install / Success`（端末シリアル番号非記載）。
+
+## user-20261223-s1real35
+
+- 日時：2026-12-23 21:55 +09:00
+- 担当：ユーザー（Pixel 7 実機操作・目視確認）、統括・修正・ビルド・実機導入・記録：Antigravity / Gemini Neon
+- テーマ：ROI 調整前フローティング案内パネル UX 修正、Pixel 7 実機 LINE 35 枚完走確認、PR #12/#13 第 2 回 `/gemini review` 修正
+- 作業識別子：step1-android, s1-7, pr-s1a, pr-s1b, review
+- 確認した統合先のコミット：`706ffd4`（`feat/s1-core-logic`）、リベース後の `feat/s1-ui-service`
+- 前提・参照：[user-20261223-revs1ab](#user-20261223-revs1ab)、PR [#12](https://github.com/otaskannoy/line-chat-archiver/pull/12)、PR [#13](https://github.com/otaskannoy/line-chat-archiver/pull/13)
+- 引継ぎ：両 PR へ push ＆ `/gemini review` 投稿・5 分後自動確認タイマー予約済み（未マージ）。残りの `S1-7` 確認は再開・SAF ZIP 転送。
+
+### [FACT] 実機 UX 発見と修正・35 フレーム完走結果
+
+- 実機 UX バグ（ユーザー発見）：ホーム画面から「ROI 調整して新規撮影開始」を押すと直前のホーム画面上に全画面 ROI 調整枠が被さり、LINE を開けなかった。
+- 修正（`OverlayController.kt`・`CaptureAccessibilityService.kt`・`strings.xml`）：再開確認パネルと共通の非全画面フローティングパネル `showRoiStartPrompt`（「LINE で撮影したいトーク画面を開いてから『範囲を調整』を押してください」／「範囲を調整」「キャンセル」）を追加し、LINE を開いてから全画面 ROI 調整へ進む動線へ変更。
+- **Pixel 7 実機 LINE 撮影結果**（端末シリアル番号・セッション ID・トーク本文・実画像は非記載）：
+  - 設定：`max_frames=35`、`baseRoi` `top=267 / bottom=2069`、`captureRoi` `top=147 / bottom=2129`、`plannedDy=684`、`WEBP_LOSSLESS`、`settleWaitMs=1300ms`。
+  - 結果：**35 枚完走**（`index 0〜2`: `full`、`index 3〜34`: `captureRoi`）、全枚 `status: "ok"`（エラー・リトライ 0 件）、所要約 **76 秒**（約 2.2 秒/枚）、`pause` / `reason: "max_frames"`（`lastFrameIndex: 34`）。
+  - 目視確認（ユーザー）：消灯・誤タップ・長押し誤爆いずれも問題なし。
+
+### [FACT] PR #12 / PR #13 第 2 回 `/gemini review` 修正
+
+- **PR #12（`706ffd4`）**：`FramePersistence.writeFrame` の二重 `readCaptureLog` 呼び出しを単一 `synchronized(captureLock)` 内（重複検査→画像保存→JSONL 追記）へ統合、`ZipExporter` の `readFrames` / `writePartToStream`（パート 1）に `capture.jsonl` の `isFile` 検査を追加、`ZipExporter.moveReplacing` を `IOException` 捕捉＋`renameTo` フォールバックへ統一（`BUILD SUCCESSFUL in 31s`、`TOTAL: tests=72, failures=0, errors=0, skipped=0`）。
+- **PR #13（`feat/s1-ui-service`）**：`MainActivity.kt` に `deleteDocumentAsync` を追加し、`onActivityResult` のメインスレッド呼び出し 2 箇所を `ioExecutor` へ移行（`writeExportPart` のバックグラウンド `finally` 内の同期削除は維持）。

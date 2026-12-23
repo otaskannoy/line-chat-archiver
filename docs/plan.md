@@ -228,7 +228,7 @@
 - [x] `S1-4` `[Main]`: `CaptureAccessibilityService` 撮影ループと `takeScreenshot()` リトライ・`settleWaitMs=1300ms`・`WEBP_LOSSLESS q=50`・`HardwareBuffer`/`Bitmap` 確実解放（`use`）・`ACTION_SCREEN_OFF` 停止・ジェスチャ連続失敗停止
 - [x] `S1-5` `[Main]`: `FramePersistence` 実装（`session.json` 生成、`*.tmp`→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32［`%08x`, `Locale.US`］、先頭 3 枚 `full` / 通常 `captureRoi`）
 - [x] `S1-6` `[Main]`: `BottomDetector` とリソース監視実装（`cropRect` 基準 `baseRoi` 中央 70% の 64×128 再利用バッファ MAD < 2.0 が 2 回連続、最大フレーム数［初期 1000・設定変更可］、最大時間、空き容量 1GB 未満、`THERMAL_STATUS_SEVERE` 以上、手動停止 → すべて `event: "pause"`＋`reason`）
-- [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…・全パートに `export/partNNN.json`・一時停止中のみ実行＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト（`P0-10` 消灯防止を含む）※単体ロジック・SAF UI 実装済み、実機 30 フレーム完走確認待ち
+- [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…・全パートに `export/partNNN.json`・一時停止中のみ実行＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト（`P0-10` 消灯防止を含む）※Pixel 7 で 35 フレーム・約 76 秒完走（リトライ 0・誤爆 0・消灯なし・`max_frames` 自動一時停止）を確認済み。再開・SAF ZIP 転送確認待ち
 
 ## 8. Step 3: 長時間運用・再開・手動微調整（Step 1 + Step 2 統合）
 

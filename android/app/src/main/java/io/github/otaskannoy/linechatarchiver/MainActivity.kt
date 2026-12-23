@@ -32,6 +32,7 @@ import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /** 初期設定の案内、撮影の操作、保存済みセッションの再開と ZIP 保存を行う画面。 */
 class MainActivity : Activity() {
@@ -451,7 +452,7 @@ class MainActivity : Activity() {
         val export = pendingExport
         if (export == null) {
             // 画面の作り直しで途中状態が失われた。作られた空ファイルは残さない。
-            if (uri != null) deleteDocument(uri)
+            if (uri != null) deleteDocumentAsync(uri)
             toast(getString(R.string.export_state_lost))
             return
         }
@@ -460,7 +461,7 @@ class MainActivity : Activity() {
             return
         }
         if (isCaptureEngaged()) {
-            deleteDocument(uri)
+            deleteDocumentAsync(uri)
             finishExport(getString(R.string.export_while_capturing))
             return
         }
@@ -567,6 +568,14 @@ class MainActivity : Activity() {
         !isCaptureEngaged() &&
             isPausedOnDisk(export.sessionDir) &&
             captureLength(export.sessionDir) == export.captureLength
+
+    private fun deleteDocumentAsync(uri: Uri) {
+        try {
+            ioExecutor.execute { deleteDocument(uri) }
+        } catch (e: RejectedExecutionException) {
+            // 画面破棄直後で実行できない場合は破棄完了とみなす。
+        }
+    }
 
     private fun deleteDocument(uri: Uri) {
         try {
