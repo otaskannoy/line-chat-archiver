@@ -875,3 +875,23 @@
 - `Phase0ProbeLogger.kt` / テスト / `android/README.md`：非有限 Float/Double の `JSONObject.NULL` 変換、非有限値・200 行上限・空/フラット配列テスト追加、個人 Windows パス除去、`P0-1`/`P0-3`/`P0-6`/`P0-9`/`P0-10` の計測前提・目視確認手順を追記。
 - `gradle-wrapper.properties`：Gradle 9.9.4 公式 `distributionSha256Sum` を追加。
 - ビルド・テスト・実機：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 41s`、JUnit `TOTAL: tests=26, failures=0, errors=0, skipped=0`（22 → 26）、Pixel 7 `adb.exe install -r` → `Success`。
+
+## user-20261223-mrgp11
+
+- 日時：2026-12-23 20:05 +09:00
+- 担当：ユーザー（統括・編集・記録：Antigravity / Gemini Neon）
+- テーマ：PR #11（`P0-0`）`main` マージ完了、`AGENTS.md` へ `/gemini review` 後 5 分自動取得ルール追記
+- 作業識別子：phase0, p0-0, ops
+- 確認した統合先のコミット：`2b22a70`（`main`、PR #11 マージ済み）
+- 前提・参照：[user-20261223-revpr11](#user-20261223-revpr11)、PR [#11](https://github.com/otaskannoy/line-chat-archiver/pull/11)
+- 引継ぎ：次は Pixel 7 上での `P0-1`〜`P0-10` 実機計測（Issue #5 含む）。
+
+### [FACT] PR #11 マージと残件判断
+
+- Muse 再レビュー「マージ可」を受け、PR [#11](https://github.com/otaskannoy/line-chat-archiver/pull/11) を Merge commit で `main`（`2b22a70`）へマージ、作業ブランチ削除済み。
+- **不採用**：Bot の `P0-8` 中央 50% 縮小案は、画面上端付近に出る LINE フローティング日付バッジの消滅時間計測が目的のため範囲外となり不採用（`baseRoi` 全体を維持）。
+- **留保（非ブロッカー）**：Bot `show()` の `BadTokenException` 保護、Muse Low 2 件（`unregisterSkipped` の型名統一、`P0-6` 複数回集計運用）。
+
+### [DECISION] `/gemini review` 後の 5 分自動取得ルール
+
+- [AGENTS.md](../../AGENTS.md) に、`/gemini review` コメント投稿後は 5 分（300 秒）のタイマー（`schedule` 等）を予約し、経過後に自動で PR のレビュー・コメントを取得して報告する運用を追記。
