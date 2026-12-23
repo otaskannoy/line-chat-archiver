@@ -34,7 +34,7 @@ class OverlayController(private val service: AccessibilityService) {
         ContextThemeWrapper(service, android.R.style.Theme_DeviceDefault_Light)
 
     private var roiAdjuster: View? = null
-    private var resumePrompt: View? = null
+    private var floatingPrompt: View? = null
     private var stopButton: TextView? = null
     private var keepScreenOnView: View? = null
 
@@ -77,16 +77,45 @@ class OverlayController(private val service: AccessibilityService) {
         roiAdjuster = null
     }
 
-    // ---- 再開確認 ----
+    // ---- 開始前・再開確認のフローティングパネル ----
+
+    /**
+     * 撮影対象のトーク画面を開いてから ROI 調整に入れるよう、小さな操作パネルを表示する。
+     * パネル以外の操作は背後のアプリへ通す。表示できなければ `false` を返し、`onCancel` は呼ばない。
+     */
+    fun showRoiStartPrompt(onOpenAdjuster: () -> Unit, onCancel: () -> Unit): Boolean =
+        showFloatingPrompt(
+            message = themedContext.getString(R.string.overlay_roi_start_message),
+            positiveLabel = themedContext.getString(R.string.overlay_adjust_roi),
+            onConfirm = onOpenAdjuster,
+            onCancel = onCancel,
+        )
+
+    fun hideRoiStartPrompt() = hideFloatingPrompt()
 
     /**
      * 対象のトーク画面を開いてから再開できるよう、小さな操作パネルを表示する。
      * パネル以外の操作は背後のアプリへ通す。表示できなければ `false` を返し、`onCancel` は呼ばない。
      */
-    fun showResumePrompt(onResume: () -> Unit, onCancel: () -> Unit): Boolean {
-        hideResumePrompt()
-        val message = TextView(themedContext).apply {
-            text = themedContext.getString(R.string.overlay_resume_message)
+    fun showResumePrompt(onResume: () -> Unit, onCancel: () -> Unit): Boolean =
+        showFloatingPrompt(
+            message = themedContext.getString(R.string.overlay_resume_message),
+            positiveLabel = themedContext.getString(R.string.overlay_resume),
+            onConfirm = onResume,
+            onCancel = onCancel,
+        )
+
+    fun hideResumePrompt() = hideFloatingPrompt()
+
+    private fun showFloatingPrompt(
+        message: String,
+        positiveLabel: String,
+        onConfirm: () -> Unit,
+        onCancel: () -> Unit,
+    ): Boolean {
+        hideFloatingPrompt()
+        val messageView = TextView(themedContext).apply {
+            text = message
             setTextColor(Color.BLACK)
             textSize = 14f
             gravity = Gravity.CENTER
@@ -95,19 +124,19 @@ class OverlayController(private val service: AccessibilityService) {
             gravity = Gravity.CENTER
             addView(
                 panelButton(themedContext, themedContext.getString(R.string.overlay_cancel)) {
-                    hideResumePrompt()
+                    hideFloatingPrompt()
                     onCancel()
                 },
             )
             addView(
-                panelButton(themedContext, themedContext.getString(R.string.overlay_resume)) {
-                    hideResumePrompt()
-                    onResume()
+                panelButton(themedContext, positiveLabel) {
+                    hideFloatingPrompt()
+                    onConfirm()
                 },
             )
         }
         val view = panelLayout(themedContext).apply {
-            addView(message)
+            addView(messageView)
             addView(buttons)
         }
         val bars = windowManager.maximumWindowMetrics.windowInsets
@@ -121,12 +150,12 @@ class OverlayController(private val service: AccessibilityService) {
             // ナビゲーション操作と LINE の入力欄をふさがない高さまで上げる。
             y = bars.bottom + dp(RESUME_BOTTOM_MARGIN_DP)
         }
-        return addViewSafely(view, params).also { added -> if (added) resumePrompt = view }
+        return addViewSafely(view, params).also { added -> if (added) floatingPrompt = view }
     }
 
-    fun hideResumePrompt() {
-        resumePrompt?.let(::removeViewSafely)
-        resumePrompt = null
+    private fun hideFloatingPrompt() {
+        floatingPrompt?.let(::removeViewSafely)
+        floatingPrompt = null
     }
 
     // ---- 撮影中の停止ボタン ----
@@ -225,7 +254,7 @@ class OverlayController(private val service: AccessibilityService) {
     fun hideAll() {
         listOf(
             ::hideRoiAdjuster,
-            ::hideResumePrompt,
+            ::hideFloatingPrompt,
             ::hideStopButton,
             ::hideKeepScreenOn,
         ).forEach { hide ->

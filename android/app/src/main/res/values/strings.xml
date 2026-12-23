@@ -49,7 +49,7 @@
     <string name="capture_state_paused">状態: 一時停止中</string>
     <string name="start_new_capture">ROI 調整して新規撮影開始</string>
     <string name="stop_capture">停止（一時停止）</string>
-    <string name="switch_to_line">LINE のトーク画面で ROI を調整して開始してください。別の画面が表示された場合はキャンセルしてください。</string>
+    <string name="switch_to_line">LINE で撮影したいトーク画面を開いてから、画面の「範囲を調整」を押してください。</string>
 
     <string name="section_settings">撮影設定</string>
     <string name="max_frames_label">最大フレーム数</string>
@@ -85,6 +85,8 @@
     <string name="export_interrupted_progress">（保存を確認できたのは %1$d/%2$d パート）</string>
     <string name="export_delete_failed">書きかけのファイルを削除できませんでした。保存先で手動で削除してください。</string>
 
+    <string name="overlay_roi_start_message">LINE で撮影したいトーク画面を開いてから\n「範囲を調整」を押してください</string>
+    <string name="overlay_adjust_roi">範囲を調整</string>
     <string name="overlay_resume_message">LINE で続きのトーク画面を開いてから\n「再開」を押してください</string>
     <string name="overlay_cancel">キャンセル</string>
     <string name="overlay_resume">再開</string>

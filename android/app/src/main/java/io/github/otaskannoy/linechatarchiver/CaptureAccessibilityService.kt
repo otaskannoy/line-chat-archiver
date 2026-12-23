@@ -167,22 +167,40 @@ class CaptureAccessibilityService : AccessibilityService() {
 
     fun sessionsRootDir(): File = File(getExternalFilesDir(null) ?: filesDir, "sessions")
 
-    /** ROI 調整オーバーレイを出し、「開始」で新しいセッションの撮影を始める。 */
+    /**
+     * 撮影開始前の案内パネルを出し、利用者が対象の画面を開いて「範囲を調整」を押したら
+     * ROI 調整オーバーレイを表示する。
+     */
     fun startNewSessionWithRoiOverlay() {
         if (instance !== this || !isStartable()) return
         hideProbeOverlay()
         stateBeforeSetup = captureState
         captureState = CaptureState.ADJUSTING_ROI
-        overlay.showRoiAdjuster(
-            roiPrefs.loadTopRatio(),
-            roiPrefs.loadBottomRatio(),
-            onStart = { top, bottom ->
-                roiPrefs.saveRatios(top, bottom)
-                beginNewSession()
+        val shown = overlay.showRoiStartPrompt(
+            onOpenAdjuster = {
+                if (instance !== this || captureState != CaptureState.ADJUSTING_ROI) return@showRoiStartPrompt
+                hideProbeOverlay()
+                overlay.showRoiAdjuster(
+                    roiPrefs.loadTopRatio(),
+                    roiPrefs.loadBottomRatio(),
+                    onStart = { top, bottom ->
+                        roiPrefs.saveRatios(top, bottom)
+                        beginNewSession()
+                    },
+                    // 表示に失敗した場合もここへ来る
+                    onCancel = { captureState = stateBeforeSetup },
+                )
             },
-            // 表示に失敗した場合もここへ来る
-            onCancel = { captureState = stateBeforeSetup },
+            onCancel = {
+                if (captureState == CaptureState.ADJUSTING_ROI) {
+                    captureState = stateBeforeSetup
+                }
+            },
         )
+        if (!shown) {
+            captureState = stateBeforeSetup
+            toast(START_FAILED)
+        }
     }
 
     /**
@@ -754,6 +772,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         private const val HIDE_OVERLAY_WAIT_MS = 120L
         private const val INITIAL_START_DELAY_MS = ScrollDispatcher.DEFAULT_SETTLE_MS
         private const val MAX_GESTURE_FAILURES = 3
+        private const val START_FAILED = "撮影を開始できませんでした"
         private const val RESUME_FAILED = "撮影を再開できませんでした"
         private const val PAUSE_FALLBACK_MS = 5_000L
         private val RETRY_DELAYS_MS = longArrayOf(300L, 600L, 1_200L)
