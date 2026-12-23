@@ -4,7 +4,6 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -245,9 +244,17 @@ object ZipExporter {
     private fun now(): String =
         OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 
-    private class NonClosingOutputStream(out: OutputStream) : FilterOutputStream(out) {
+    private class NonClosingOutputStream(private val out: OutputStream) : OutputStream() {
+        override fun write(b: Int) {
+            out.write(b)
+        }
+
         override fun write(b: ByteArray, off: Int, len: Int) {
             out.write(b, off, len)
+        }
+
+        override fun flush() {
+            out.flush()
         }
 
         override fun close() {

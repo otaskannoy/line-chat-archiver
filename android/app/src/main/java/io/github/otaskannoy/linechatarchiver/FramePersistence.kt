@@ -62,6 +62,8 @@ data class SessionSummary(
  *
  * どの時点で停止しても再開できるよう、画像は
  * 「`*.tmp` へ書込 → sync → atomic rename → `capture.jsonl` へ追記 → sync」の順で保存する。
+ * 画像ファイルの書き込みはセッションごとに単一ライタースレッドを前提とし、
+ * `capture.jsonl` の読み書きは `captureLock` で直列化する。
  * I/O 失敗は [IOException]、引数の誤りは [IllegalArgumentException]、
  * セッションの状態が前提と異なる場合は [IllegalStateException] を投げる。
  */
@@ -86,6 +88,7 @@ object FramePersistence {
     private const val TMP_SUFFIX = ".tmp"
     private const val NEWLINE = '\n'.code.toByte()
 
+    private val VALID_EVENT_NAMES = setOf("start", "pause", "resume")
     private val VALID_STATUSES = setOf("ok", "retry_ok")
     private val VALID_IMAGE_TYPES = setOf("full", "captureRoi")
 
@@ -136,29 +139,51 @@ object FramePersistence {
         require(encodedBytes.isNotEmpty()) { "encodedBytes is empty" }
         require(imageType in VALID_IMAGE_TYPES) { "Invalid imageType: $imageType" }
         require(status in VALID_STATUSES) { "Invalid status: $status" }
+        val meta = readSessionMeta(sessionDir)
+        require(imageFormat == meta.imageFormat) {
+            "imageFormat mismatch: expected ${meta.imageFormat}, got $imageFormat"
+        }
+        require(cropRect.left < cropRect.right && cropRect.top < cropRect.bottom) {
+            "Invalid cropRect: $cropRect"
+        }
+        require(
+            cropRect.left >= 0 && cropRect.top >= 0 &&
+                cropRect.right <= meta.widthPx && cropRect.bottom <= meta.heightPx,
+        ) {
+            "cropRect out of screen bounds: $cropRect"
+        }
+        require(
+            cropRect.left <= meta.baseRoi.left && cropRect.top <= meta.baseRoi.top &&
+                cropRect.right >= meta.baseRoi.right && cropRect.bottom >= meta.baseRoi.bottom,
+        ) {
+            "cropRect must contain baseRoi: cropRect=$cropRect baseRoi=${meta.baseRoi}"
+        }
         val relativePath =
             "$FRAMES_DIR/${String.format(Locale.US, "%05d", index)}${extensionForFormat(imageFormat)}"
         val imageFile = File(sessionDir, relativePath)
-        // 全行の走査は、同名ファイルが残っている例外的な場合だけ行う。
-        check(!imageFile.exists() || index !in readCaptureLog(sessionDir).frameIndexes) {
+        // 画像欠損フレームであっても記録済み index の重複追記を防ぐため、ファイルの有無によらず検査する。
+        check(index !in readCaptureLog(sessionDir).frameIndexes) {
             "Frame $index is already recorded"
         }
 
         val crc32 = computeCrc32Hex(encodedBytes)
         writeAtomically(imageFile, encodedBytes)
-        appendLine(
-            sessionDir,
-            JSONObject()
-                .put("type", "frame")
-                .put("index", index)
-                .put("file", relativePath)
-                .put("byteSize", encodedBytes.size)
-                .put("crc32", crc32)
-                .put("capturedAt", capturedAt)
-                .put("status", status)
-                .put("imageType", imageType)
-                .put("cropRect", rectToJson(cropRect)),
-        )
+        val row = JSONObject()
+            .put("type", "frame")
+            .put("index", index)
+            .put("file", relativePath)
+            .put("byteSize", encodedBytes.size)
+            .put("crc32", crc32)
+            .put("capturedAt", capturedAt)
+            .put("status", status)
+            .put("imageType", imageType)
+            .put("cropRect", rectToJson(cropRect))
+        synchronized(captureLock) {
+            check(index !in readCaptureLog(sessionDir).frameIndexes) {
+                "Frame $index is already recorded"
+            }
+            appendLineUnlocked(sessionDir, row)
+        }
         return crc32
     }
 
@@ -313,7 +338,7 @@ object FramePersistence {
 
     private class RawLine(val number: Int, val start: Int, val bytes: ByteArray)
 
-    private fun readCaptureLog(sessionDir: File): CaptureLog {
+    private fun readCaptureLog(sessionDir: File): CaptureLog = synchronized(captureLock) {
         val file = File(sessionDir, CAPTURE_FILE)
         // session.json の作成直後に停止した場合、ファイル自体がないことがある。
         val data = if (file.exists()) file.readBytes() else ByteArray(0)
@@ -324,25 +349,47 @@ object FramePersistence {
         var lastReason: String? = null
         var incompleteTailStart: Long? = null
         var corruptLineNumber: Int? = null
+        fun markCorrupt(position: Int, line: RawLine) {
+            if (position == lines.lastIndex) {
+                incompleteTailStart = line.start.toLong()
+            } else if (corruptLineNumber == null) {
+                corruptLineNumber = line.number
+            }
+        }
         lines.forEachIndexed { position, line ->
             val row = parseObject(line.bytes)
             if (row == null) {
-                if (position == lines.lastIndex) {
-                    incompleteTailStart = line.start.toLong()
-                } else if (corruptLineNumber == null) {
-                    corruptLineNumber = line.number
-                }
+                markCorrupt(position, line)
                 return@forEachIndexed
             }
             when (row.opt("type")) {
-                "frame" -> (row.opt("index") as? Int)?.takeIf { it >= 0 }?.let(frameIndexes::add)
+                "frame" -> {
+                    val idx = row.opt("index") as? Int
+                    val filePath = row.opt("file") as? String
+                    if (idx == null || idx < 0 || filePath.isNullOrBlank()) {
+                        markCorrupt(position, line)
+                        return@forEachIndexed
+                    }
+                    frameIndexes.add(idx)
+                }
                 "event" -> {
-                    lastEvent = row.opt("event") as? String
-                    lastReason = row.opt("reason") as? String
+                    val eventName = row.opt("event") as? String
+                    val rawReason = row.opt("reason")
+                    val validReasonType = rawReason == null || rawReason === JSONObject.NULL || rawReason is String
+                    if (eventName !in VALID_EVENT_NAMES || !validReasonType) {
+                        markCorrupt(position, line)
+                        return@forEachIndexed
+                    }
+                    lastEvent = eventName
+                    lastReason = rawReason as? String
+                }
+                else -> {
+                    markCorrupt(position, line)
+                    return@forEachIndexed
                 }
             }
         }
-        return CaptureLog(
+        CaptureLog(
             frameIndexes = frameIndexes,
             lastEvent = lastEvent,
             lastReason = lastReason,
@@ -386,28 +433,32 @@ object FramePersistence {
     }
 
     private fun appendLine(sessionDir: File, row: JSONObject) {
-        val bytes = (row.toString() + "\n").toByteArray(Charsets.UTF_8)
         synchronized(captureLock) {
-            RandomAccessFile(File(sessionDir, CAPTURE_FILE), "rw").use { raf ->
-                val originalLength = raf.length()
-                if (originalLength > 0) {
-                    raf.seek(originalLength - 1)
-                    check(raf.readByte() == NEWLINE) {
-                        "$CAPTURE_FILE has an unterminated line; call recoverForResume() first"
-                    }
+            appendLineUnlocked(sessionDir, row)
+        }
+    }
+
+    private fun appendLineUnlocked(sessionDir: File, row: JSONObject) {
+        val bytes = (row.toString() + "\n").toByteArray(Charsets.UTF_8)
+        RandomAccessFile(File(sessionDir, CAPTURE_FILE), "rw").use { raf ->
+            val originalLength = raf.length()
+            if (originalLength > 0) {
+                raf.seek(originalLength - 1)
+                check(raf.readByte() == NEWLINE) {
+                    "$CAPTURE_FILE has an unterminated line; call recoverForResume() first"
                 }
+            }
+            try {
+                raf.write(bytes)
+                raf.fd.sync()
+            } catch (e: IOException) {
+                // 容量不足などで途中まで書けた行を残すと、次の追記で行が壊れるため元に戻す。
                 try {
-                    raf.write(bytes)
-                    raf.fd.sync()
-                } catch (e: IOException) {
-                    // 容量不足などで途中まで書けた行を残すと、次の追記で行が壊れるため元に戻す。
-                    try {
-                        raf.setLength(originalLength)
-                    } catch (rollback: IOException) {
-                        e.addSuppressed(rollback)
-                    }
-                    throw e
+                    raf.setLength(originalLength)
+                } catch (rollback: IOException) {
+                    e.addSuppressed(rollback)
                 }
+                throw e
             }
         }
     }

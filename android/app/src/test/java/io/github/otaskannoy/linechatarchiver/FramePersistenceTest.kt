@@ -184,6 +184,40 @@ class FramePersistenceTest {
         assertEquals(3, rows().size)
     }
 
+    @Test
+    fun writeFrame_recordedIndexWithMissingImage_isRejectedWithoutDuplicateRow() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0, byteArrayOf(1))
+        assertTrue(File(framesDir, "00000.webp").delete())
+        val before = captureFile.readBytes()
+
+        assertIllegalState { writeFrame(0, byteArrayOf(2)) }
+        assertArrayEquals(before, captureFile.readBytes())
+        assertFalse(File(framesDir, "00000.webp").exists())
+    }
+
+    @Test
+    fun writeFrame_mismatchedImageFormat_isRejected() {
+        FramePersistence.createSession(dir, meta())
+        val before = captureFile.readBytes()
+
+        assertIllegalArgument { writeFrame(0, imageFormat = "PNG") }
+        assertArrayEquals(before, captureFile.readBytes())
+        assertEquals(0, framesDir.list()!!.size)
+    }
+
+    @Test
+    fun writeFrame_invalidCropRect_isRejected() {
+        FramePersistence.createSession(dir, meta())
+        val before = captureFile.readBytes()
+
+        assertIllegalArgument { writeFrame(0, cropRect = RoiRect(0, 300, 1080, 2112)) }
+        assertIllegalArgument { writeFrame(0, cropRect = RoiRect(0, 240, 1080, 2401)) }
+        assertIllegalArgument { writeFrame(0, cropRect = RoiRect(1080, 240, 1080, 2112)) }
+        assertArrayEquals(before, captureFile.readBytes())
+        assertEquals(0, framesDir.list()!!.size)
+    }
+
     // --- appendEvent ---
 
     @Test
@@ -328,6 +362,27 @@ class FramePersistenceTest {
 
         assertIllegalState { FramePersistence.recoverForResume(dir) }
         assertArrayEquals(before, captureFile.readBytes())
+    }
+
+    @Test
+    fun recover_semanticallyCorruptMiddleLine_isRejected() {
+        val cases = listOf(
+            """{"type":"frame","index":"3","file":"frames/00003.webp"}""",
+            """{"type":"frame","index":3}""",
+            """{"type":"event","event":123}""",
+            """{"type":"event","event":"pause","reason":42}""",
+            """{"type":"unknown"}""",
+        )
+        cases.forEachIndexed { i, badLine ->
+            dir = File(temp.root, "sem-corrupt-$i")
+            FramePersistence.createSession(dir, meta())
+            captureFile.appendText("$badLine\n")
+            event("pause", "manual_stop")
+            val before = captureFile.readBytes()
+
+            assertIllegalState { FramePersistence.recoverForResume(dir) }
+            assertArrayEquals(before, captureFile.readBytes())
+        }
     }
 
     // --- listSessions ---
