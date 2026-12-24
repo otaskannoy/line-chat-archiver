@@ -1127,3 +1127,18 @@
 - 監査修正：M-1（`screenTurnedOff`/`appSwitchedAway` を `@Volatile` 化し `saveFrame()` 先頭・`writeFrame()` 直前で再確認）、L-4（自動停止トースト `LENGTH_LONG`・未知 `other` 文言分離）、L-5（`checkPausedOnDisk` で最後の有効行が `pause` か検証）、L-7（`ZipExporterTest` へ破損途中行・途切れ `pause`・`pause` 後 `frame` 拒否テスト 3 件追加）、L-9（`accessibility_service_description` へ識別名ローカル参照・非記録を明記）。
 - 検証：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 22s`**、JUnit XML **`TOTAL: tests=92, failures=0, errors=0, skipped=0`**（77 → 92）。Pixel 7 へ `adb.exe install -r` → **`Performing Streamed Install / Success`**（端末シリアル番号非記載）。
 - `docs/plan.md`：`S3-1`・`S3-2` を `[x]` 更新（`S3-3` は実機通し検証待ちのため `[ ]` 維持）。
+
+## user-20261224-mrg1415
+
+- 日時：2026-12-24 20:19 +09:00
+- 担当：ユーザー（承認）、統括・マージ・記録：Antigravity / Gemini Neon
+- テーマ：PR #14（`stitcher` 中央切り替え・最小余白高さ）・PR #15（Step 3 硬化）の `main` マージ完了
+- 作業識別子：step2-stitcher, step3, pr-14, pr-15
+- 確認した統合先のコミット：`7e473e9`（`main`、PR #14・#15 マージ済み）
+- 前提・参照：[user-20261224-s3prep](#user-20261224-s3prep)、PR [#14](https://github.com/otaskannoy/line-chat-archiver/pull/14)、PR [#15](https://github.com/otaskannoy/line-chat-archiver/pull/15)
+- 引継ぎ：残るマイルストーンは `S3-3` 実機通し検証のみ（別アプリ切替停止・クラッシュ再開・数百フレーム＆500 枚分割 ZIP）。
+
+### [FACT] マージ結果
+
+- PR [#14](https://github.com/otaskannoy/line-chat-archiver/pull/14) → Merge commit `6ab1a63`（リモート／ローカルブランチ削除済み、`519 passed`、Muse「マージ可」・`gemini-code-assist` 指摘 0 件）。
+- PR [#15](https://github.com/otaskannoy/line-chat-archiver/pull/15) → `main` リベース後に Merge commit `7e473e9`（リモート／ローカルブランチ削除済み、`92 passed`、Pixel 7 導入済み）。`gemini-code-assist` の `readLines()` 提案は `capture.jsonl` のサイズ（1,000 枚で約 180KB）と厳密な LF 区切り維持のため非ブロッカーとして留保。
