@@ -1103,3 +1103,27 @@
   - 改ページ：`CLEAN 3 / CONTENT 7 / FORCED 0`（11 ページ） → **`CLEAN 8 / CONTENT 0 / FORCED 1`**（10 ページ、ページ 8 強制分割を正しく警告）
   - PDF サイズ：`11,131,327 bytes`（11.13 MB） → **`10,027,439 bytes`（10.03 MB、−10%）**
   - 継ぎ目アラート：`0 件`（`max_ratio = 1.88`）、停止ボタン赤画素（`#C62828`）：`0 px`、カバレッジ `min=1 / max=1 / gaps=0`。
+
+## user-20261224-s3prep
+
+- 日時：2026-12-24 20:15 +09:00
+- 担当：ユーザー（自律進行承認）、統括・修正・ビルド・実機導入・記録：Antigravity / Gemini Neon、監査（`AUDIT-PR14` / `AUDIT-S3`）：Claude Code / Opus 5.6、実装（`TASK-S3-GUARD` / `TASK-S3-ZIP-UI`）：Claude Code / Sonnet 5.6×2
+- テーマ：PR #14 監査修正収束、PR #15（Step 3 硬化：`S3-1` / `S3-2` 完了）実装・監査・Pixel 7 導入
+- 作業識別子：step2-stitcher, step3, s3-1, s3-2, pr-14, pr-15
+- 確認した統合先のコミット：`ff28394`（`fix/stitcher-seam-midpoint-and-gap`）、`ea7b171`（`main` → `feat/s3-1-hardening`）
+- 前提・参照：[user-20261224-s1done](#user-20261224-s1done)、PR [#14](https://github.com/otaskannoy/line-chat-archiver/pull/14)
+- 引継ぎ：PR #14・PR #15 とも作成済み（未マージ）。次はユーザーによるマージ承認および `S3-3` 実機通し検証（別アプリ切替停止・クラッシュ再開・数百フレーム＆500 枚分割 ZIP）。
+
+### [FACT] PR #14 監査修正結果
+
+- `worklog-AUDIT-PR14.md`（Opus 5.6）：Critical 0 / Medium 2 / Low 5。
+- M-1（`pdf_writer.py` 読み取り窓上限を `limit + break_min_gap_px` へ拡張）、M-2（`docs/architecture.md` へ中央切り替え・`break_min_gap_px = 8`・実測結果同期）、L-3（`dy=1/ROI_H-1/ROI_H`・`7px/8px`・`384..394` 境界テスト）、L-5（`_render_seam` docstring 注記）を反映。
+- 検証：`.venv/bin/python -m pytest -q` → **`519 passed in 42.67s`**、Muse「マージ可」・`gemini-code-assist`（`ff28394`）指摘 0 件。
+
+### [FACT] PR #15（`feat/s3-1-hardening`）実装・監査・実機導入結果
+
+- 並列実装：`worklog-S3-GUARD.md`（Sonnet 5.6 / `w6:p3`：`TYPE_WINDOW_STATE_CHANGED` の `packageName` のみ参照する他アプリ切替停止ガード・理由別自動停止トースト・`CaptureGuardTest.kt`）、`worklog-S3-ZIP-UI.md`（Sonnet 5.6 / `w6:p4`：`ZipExporter.checkPausedOnDisk` を `buildPlan`・`writePartToStream` へ追加・`ZipExporterTest.kt`・`strings.xml` `sessions_guide` 更新）。
+- 監査：`worklog-AUDIT-S3.md`（Opus 5.6 / `w6:p2`）：Critical 0 / Medium 1 / Low 9。プライバシー要件（ノード本文不取得・パッケージ名不記録）と ZIP 停止確認が要件どおりであることを確認。
+- 監査修正：M-1（`screenTurnedOff`/`appSwitchedAway` を `@Volatile` 化し `saveFrame()` 先頭・`writeFrame()` 直前で再確認）、L-4（自動停止トースト `LENGTH_LONG`・未知 `other` 文言分離）、L-5（`checkPausedOnDisk` で最後の有効行が `pause` か検証）、L-7（`ZipExporterTest` へ破損途中行・途切れ `pause`・`pause` 後 `frame` 拒否テスト 3 件追加）、L-9（`accessibility_service_description` へ識別名ローカル参照・非記録を明記）。
+- 検証：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 22s`**、JUnit XML **`TOTAL: tests=92, failures=0, errors=0, skipped=0`**（77 → 92）。Pixel 7 へ `adb.exe install -r` → **`Performing Streamed Install / Success`**（端末シリアル番号非記載）。
+- `docs/plan.md`：`S3-1`・`S3-2` を `[x]` 更新（`S3-3` は実機通し検証待ちのため `[ ]` 維持）。

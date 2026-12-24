@@ -67,6 +67,7 @@ object ZipExporter {
         exportedAt: String = now(),
     ): ExportPlan {
         require(framesPerPart >= 1) { "framesPerPart must be >= 1: $framesPerPart" }
+        checkPausedOnDisk(sessionDir)
         val sessionId = readSessionId(sessionDir)
         val frames = readFrames(sessionDir)
 
@@ -137,6 +138,7 @@ object ZipExporter {
      * [out] は flush するが close しない（呼び出し側が閉じる）。
      */
     fun writePartToStream(sessionDir: File, part: ExportPart, plan: ExportPlan, out: OutputStream) {
+        checkPausedOnDisk(sessionDir)
         ZipOutputStream(NonClosingOutputStream(out)).use { zip ->
             if (part.partNumber == 1) {
                 val captureFile = File(sessionDir, "capture.jsonl")
@@ -197,22 +199,41 @@ object ZipExporter {
         return sessionId
     }
 
-    /** フレーム行の `index` → `file`。書き込み中断による不完全な最終行は無視する。 */
-    private fun readFrames(sessionDir: File): Map<Int, String> {
+    /**
+     * ディスク上の最後の有効な行が `pause` イベントであることを確かめる。
+     * 呼び出し側の状態に頼らず、撮影中やクラッシュ直後のセッションの書き出しを拒否する。
+     */
+    private fun checkPausedOnDisk(sessionDir: File) {
+        val lastRow = readRows(sessionDir).lastOrNull()
+        check(lastRow?.optString("type") == "event" && lastRow.optString("event") == "pause") {
+            "Session must be paused before exporting"
+        }
+    }
+
+    /** `capture.jsonl` の行。書き込み中断による不完全な最終行は無視する。 */
+    private fun readRows(sessionDir: File): List<JSONObject> {
         val captureFile = File(sessionDir, "capture.jsonl")
         check(captureFile.isFile) { "capture.jsonl not found" }
         val lines = captureFile
             .readText(Charsets.UTF_8)
             .split('\n')
             .filter { it.isNotBlank() }
-        val frames = HashMap<Int, String>()
-        for ((position, line) in lines.withIndex()) {
-            val row = try {
+        return lines.mapIndexedNotNull { position, line ->
+            try {
                 JSONObject(line)
             } catch (e: JSONException) {
-                if (position == lines.lastIndex) break
-                throw IllegalStateException("Broken line in capture.jsonl: ${position + 1}", e)
+                if (position != lines.lastIndex) {
+                    throw IllegalStateException("Broken line in capture.jsonl: ${position + 1}", e)
+                }
+                null
             }
+        }
+    }
+
+    /** フレーム行の `index` → `file`。 */
+    private fun readFrames(sessionDir: File): Map<Int, String> {
+        val frames = HashMap<Int, String>()
+        for (row in readRows(sessionDir)) {
             if (row.optString("type") != "frame") continue
 
             val index = row.getInt("index")
