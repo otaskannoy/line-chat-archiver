@@ -1142,3 +1142,25 @@
 
 - PR [#14](https://github.com/otaskannoy/line-chat-archiver/pull/14) → Merge commit `6ab1a63`（リモート／ローカルブランチ削除済み、`519 passed`、Muse「マージ可」・`gemini-code-assist` 指摘 0 件）。
 - PR [#15](https://github.com/otaskannoy/line-chat-archiver/pull/15) → `main` リベース後に Merge commit `7e473e9`（リモート／ローカルブランチ削除済み、`92 passed`、Pixel 7 導入済み）。`gemini-code-assist` の `readLines()` 提案は `capture.jsonl` のサイズ（1,000 枚で約 180KB）と厳密な LF 区切り維持のため非ブロッカーとして留保。
+
+## user-20261224-s3done
+
+- 日時：2026-12-24 20:44 +09:00
+- 担当：ユーザー（Pixel 7 実機操作・目視確認）、統括・合成データ検証・記録：Antigravity / Gemini Neon
+- テーマ：`S3-3` 実機通し検証完了（全マイルストーン Phase 0・Step 1〜3 完了）
+- 作業識別子：step3, s3-3
+- 確認した統合先のコミット：`54d5e60`（`main`）
+- 前提・参照：[user-20261224-mrg1415](#user-20261224-mrg1415)、[docs/plan.md](../plan.md)
+- 引継ぎ：計画書上の Phase 0・Step 1・Step 2・Step 3 の全タスクが完了。以降は実運用・必要に応じた機能改善／Release 署名対応（`P0-4` 追試等）。
+
+### [FACT] `S3-3` 実機検証結果（Pixel 7 / Android 17）
+
+- 端末シリアル番号・実セッション ID・トーク本文・実画像/PDF は非記載。
+- **別アプリ／ホーム切替停止（`app_switched`）**：撮影中にホームボタン押下で `pause` / `reason: "other"` / `detail: "app_switched"` を記録し誤撮影 0 枚で自動停止。※Android 17 のバックグラウンド `Toast` 抑制仕様によりトーストは非表示だったが停止処理は正常動作。
+- **最下部自動停止（`bottom_reached`）**：通常再開後に最下部まで進行し、2 回連続低差分で `pause` / `reason: "bottom_reached"` を確認。また最下部からの再開でも `full` アンカーがカウント除外され 2 スクロール後に停止することを確認。
+- **クラッシュ再開（`crash_recovery`）**：撮影中に `am force-stop` で強制終了（`pause` 行なしの `frame` 末尾）→ アプリ上で「ZIP 保存」無効化を確認 → アクセシビリティ再有効化 → 再開で `resume` / `reason: "crash_recovery"`＋`full` アンカー撮影→手動停止を確認。
+- **輝度最小化（`dimScreen`）＋実 LINE 連続通し撮影**：1×1 透明 `VISIBLE` ビュー上の `screenBrightness=0.01f` で実機画面が確実に暗転することを目視確認（PR #13 未確認項目クリア）。過去側〜最下部まで **91 枚完走**（所要 3 分 19 秒・リトライ 0 件・`bottom_reached` 自動停止）。
+- **500 枚分割 SAF ZIP 実機エクスポート → PC 自動連番結合**（テスト機が 500 画面未満のため 510 枚の軽量合成セッション `20261224-synth-510` を使用）：
+  - Pixel 7 アプリ UI の SAF 保存で `part001.zip`（`1,700,388 bytes`）→ 続行ダイアログ → `part002.zip`（`30,616 bytes`）の 2 パート連続保存に成功。
+  - WSL2 `stitcher` へ `part001.zip` のみ渡し、自動連番検出で終了コード **`0`**（`16.58s`）・`510/510` フレーム使用・`509/509 HIGH`（全区間 `dy = 182`）・`missingFrames: 0`・`32 ページ` PDF（`1,224,188 bytes`）出力を確認。
+  - 検証後、Pixel 7 上の一時ダミー（`20261224-synth-510*`）は削除済み。
