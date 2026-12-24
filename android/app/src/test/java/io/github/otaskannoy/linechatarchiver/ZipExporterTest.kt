@@ -134,6 +134,79 @@ class ZipExporterTest {
         }
     }
 
+    @Test
+    fun buildPlan_startOnly_throws() {
+        assertNotPaused(createSession(frameCount = 0, trailingEvents = emptyList()))
+    }
+
+    @Test
+    fun buildPlan_resumedAfterPause_throws() {
+        assertNotPaused(createSession(frameCount = 2, trailingEvents = listOf("pause", "resume")))
+    }
+
+    @Test
+    fun buildPlan_crashedAfterFrame_throws() {
+        assertNotPaused(createSession(frameCount = 2, trailingEvents = emptyList()))
+    }
+
+    @Test
+    fun writePartToStream_resumedAfterPlan_throwsAndWritesNothing() {
+        val session = createSession(frameCount = 2)
+        val plan = ZipExporter.buildPlan(session, exportId = exportId, exportedAt = exportedAt)
+        File(session, "capture.jsonl").appendText("""{"type":"event","event":"resume"}""" + "\n")
+        val out = ByteArrayOutputStream()
+
+        assertThrows(IllegalStateException::class.java) {
+            ZipExporter.writePartToStream(session, plan.parts.single(), plan, out)
+        }
+
+        assertEquals(0, out.size())
+    }
+
+    // 不完全な最終行は readFrames と同じく無視し、直前の有効な行で判定する
+    @Test
+    fun buildPlan_incompleteResumeTailAfterPause_isTreatedAsPaused() {
+        val session = createSession(frameCount = 2)
+        File(session, "capture.jsonl").appendText("""{"type":"event","event":"res""")
+
+        val plan = ZipExporter.buildPlan(session, exportId = exportId, exportedAt = exportedAt)
+
+        assertEquals(2, plan.parts.single().rangeEnd)
+    }
+
+    @Test
+    fun buildPlan_brokenMiddleLine_isRejected() {
+        val session = createSession(frameCount = 2, trailingEvents = emptyList())
+        File(session, "capture.jsonl").appendText("{broken\n")
+        File(session, "capture.jsonl").appendText("""{"type":"event","event":"pause"}""" + "\n")
+
+        assertThrows(IllegalStateException::class.java) {
+            ZipExporter.buildPlan(session, exportId = exportId, exportedAt = exportedAt)
+        }
+    }
+
+    @Test
+    fun buildPlan_truncatedPauseTail_isRejected() {
+        val truncatedPause = createSession(frameCount = 1, trailingEvents = emptyList())
+        File(truncatedPause, "capture.jsonl").appendText("""{"type":"event","event":"pau""")
+        assertNotPaused(truncatedPause)
+    }
+
+    @Test
+    fun buildPlan_frameAfterPause_isRejected() {
+        val frameAfterPause = createSession(frameCount = 1)
+        File(frameAfterPause, "capture.jsonl")
+            .appendText("""{"type":"frame","index":1,"file":"frames/00001.webp"}""" + "\n")
+        assertNotPaused(frameAfterPause)
+    }
+
+    private fun assertNotPaused(session: File) {
+        val error = assertThrows(IllegalStateException::class.java) {
+            ZipExporter.buildPlan(session, exportId = exportId, exportedAt = exportedAt)
+        }
+        assertEquals("Session must be paused before exporting", error.message)
+    }
+
     private fun export(session: File, framesPerPart: Int = ZipExporter.DEFAULT_FRAMES_PER_PART): List<File> =
         ZipExporter.exportSession(
             session,
@@ -145,7 +218,7 @@ class ZipExporterTest {
         )
 
     // FramePersistence に依存せず、合成データでセッションフォルダを作る
-    private fun createSession(frameCount: Int): File {
+    private fun createSession(frameCount: Int, trailingEvents: List<String> = listOf("pause")): File {
         val session = temp.newFolder(SESSION_ID)
         File(session, "session.json").writeText("""{"formatVersion":"0.2","sessionId":"$SESSION_ID"}""")
         File(session, "frames").mkdirs()
@@ -154,6 +227,9 @@ class ZipExporterTest {
             val name = "frames/%05d.webp".format(index)
             File(session, name).writeBytes(frameBytes(index))
             capture.append("""{"type":"frame","index":$index,"file":"$name"}""").append('\n')
+        }
+        for (event in trailingEvents) {
+            capture.append("""{"type":"event","event":"$event"}""").append('\n')
         }
         File(session, "capture.jsonl").writeText(capture.toString())
         return session

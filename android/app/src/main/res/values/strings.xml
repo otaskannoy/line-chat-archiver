@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">LINE Chat Archiver</string>
     <string name="accessibility_service_label">LINE Chat Archiver 撮影サービス</string>
-    <string name="accessibility_service_description">自分のトーク画面を自動スクロールしながらスクリーンショットを撮影し、端末内に保存するためのサービスです。画面のテキスト情報は取得しません。</string>
+    <string name="accessibility_service_description">自分のトーク画面を自動スクロールしながらスクリーンショットを撮影し、端末内に保存するためのサービスです。画面のテキスト情報は取得しません。別アプリへの切り替えを検知するためアプリの識別名だけを端末内で参照し、記録しません。</string>
 
     <string name="section_service">アクセシビリティサービス</string>
     <string name="service_status_connected">状態: 有効（接続済み）</string>
@@ -59,7 +59,7 @@
     <string name="dim_screen_option">撮影中は画面輝度を最小化する（P0-3 RGB 変化ゼロ確認済み）</string>
 
     <string name="section_sessions">保存済みセッション</string>
-    <string name="sessions_guide">ZIP 保存は一時停止中のセッションだけが対象です。再開する前に、LINE を停止した位置のまま表示しておいてください。</string>
+    <string name="sessions_guide">ZIP 保存は一時停止中のセッションだけが対象です（強制終了などで中断したセッションは、一度「再開」→「停止」すると ZIP 保存できます）。一時停止中は LINE 画面をスクロールせず、そのままの位置で再開してください。</string>
     <string name="refresh_sessions">一覧を更新</string>
     <string name="sessions_loading">読み込み中…</string>
     <string name="sessions_empty">保存済みセッションはありません。</string>

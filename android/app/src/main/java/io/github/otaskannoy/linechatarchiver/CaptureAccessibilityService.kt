@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import android.view.Display
 import android.view.WindowManager
@@ -31,6 +32,25 @@ import java.util.concurrent.RejectedExecutionException
 
 /** 撮影の状態。 */
 enum class CaptureState { IDLE, ADJUSTING_ROI, WAITING_RESUME, CAPTURING, PAUSED }
+
+/** 前面アプリの判定に使わないウィンドウ（自アプリ・システム UI・入力方式など）なら `true`。 */
+internal fun isIgnoredWindowPackage(pkg: String?, selfPackage: String, imePackage: String?): Boolean =
+    pkg.isNullOrBlank() ||
+        pkg == selfPackage ||
+        pkg == "com.android.systemui" ||
+        pkg == "android" ||
+        (!imePackage.isNullOrBlank() && pkg == imePackage)
+
+/** 撮影対象 [expected] と別のアプリが前面に来て、一時停止すべきなら `true`。 */
+internal fun shouldPauseOnWindowPackage(
+    expected: String?,
+    incoming: String?,
+    selfPackage: String,
+    imePackage: String?,
+): Boolean =
+    !expected.isNullOrBlank() &&
+        !isIgnoredWindowPackage(incoming, selfPackage, imePackage) &&
+        incoming != expected
 
 /**
  * 撮影とジェスチャ送出を担うサービス。
@@ -80,8 +100,19 @@ class CaptureAccessibilityService : AccessibilityService() {
     private var stateBeforeSetup = CaptureState.IDLE
 
     /** 撮影中に画面が消えたら `true`。以後に届いた画像（ロック画面など）は保存しない。 */
+    @Volatile
     private var screenTurnedOff = false
     private var isScreenReceiverRegistered = false
+
+    /** 直近に前面に来た、無視対象でないアプリ。端末内の判定にのみ使い、記録しない。 */
+    private var lastUserPackage: String? = null
+
+    /** 撮影対象のアプリ。まだ分からなければ `null`。 */
+    private var expectedTargetPackage: String? = null
+
+    /** 撮影中に別アプリへ切り替わったら `true`。以後に届いた画像は保存しない。 */
+    @Volatile
+    private var appSwitchedAway = false
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -124,8 +155,29 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // イベント内容は使用しない（本文テキストを読まない・記録しない）。
+        // パッケージ名以外のイベント内容は使用しない（本文テキストを読まない・記録しない）。
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val incoming = event.packageName?.toString()
+        val imePackage = currentImePackage()
+        if (isIgnoredWindowPackage(incoming, packageName, imePackage)) return
+        lastUserPackage = incoming
+
+        if (captureState != CaptureState.CAPTURING) return
+        if (expectedTargetPackage == null) {
+            expectedTargetPackage = incoming
+        } else if (shouldPauseOnWindowPackage(expectedTargetPackage, incoming, packageName, imePackage)) {
+            // 手動停止などの処理中でも、届いた画像は破棄する
+            appSwitchedAway = true
+            requestPause("other", "app_switched")
+        }
     }
+
+    private fun currentImePackage(): String? =
+        try {
+            Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
+        } catch (e: RuntimeException) {
+            null
+        }
 
     override fun onInterrupt() {
         // 中断対象となる音声等のフィードバックはない。
@@ -344,6 +396,9 @@ class CaptureAccessibilityService : AccessibilityService() {
         pauseReason = REASON_MANUAL
         pauseDetail = null
         screenTurnedOff = false
+        val imePackage = currentImePackage()
+        expectedTargetPackage = lastUserPackage?.takeUnless { isIgnoredWindowPackage(it, packageName, imePackage) }
+        appSwitchedAway = false
         run = null
         activeSessionId = null
         activeFrameCount = 0
@@ -426,7 +481,7 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     private fun onCaptured(current: CaptureRun, bitmap: Bitmap?, errorCode: Int?, retryCount: Int) {
-        if (screenTurnedOff) {
+        if (screenTurnedOff || appSwitchedAway) {
             bitmap?.recycle()
             finishRequestedPause()
         } else if (bitmap != null) {
@@ -485,6 +540,7 @@ class CaptureAccessibilityService : AccessibilityService() {
 
     /** 1 枚を保存し、停止すべきならその理由を返す。[ioExecutor] 上で呼ぶ。 */
     private fun saveFrame(current: CaptureRun, bitmap: Bitmap, retryCount: Int): String? {
+        if (screenTurnedOff || appSwitchedAway) return null
         val meta = current.meta
         check(bitmap.width == meta.widthPx && bitmap.height == meta.heightPx) {
             "Screenshot size differs from the session"
@@ -509,11 +565,14 @@ class CaptureAccessibilityService : AccessibilityService() {
                 bottomDetector.feedAndCheckBottom(BitmapPixelSource(bitmap), fullRect, base).bottomReached
         }
 
+        val encoded = encode(bitmap, cropRect, isFull, meta.imageFormat)
+        // エンコード中に画面消灯・別アプリ切替が起きた場合、保存せず破棄する。
+        if (screenTurnedOff || appSwitchedAway) return null
         FramePersistence.writeFrame(
             current.dir,
             index,
             meta.imageFormat,
-            encode(bitmap, cropRect, isFull, meta.imageFormat),
+            encoded,
             if (isFull) "full" else "captureRoi",
             cropRect,
             if (retryCount > 0) "retry_ok" else "ok",
@@ -625,10 +684,32 @@ class CaptureAccessibilityService : AccessibilityService() {
                 if (generation != captureGeneration) return@post
                 activeFrameCount = current.nextIndex
                 captureState = CaptureState.PAUSED
-                toast("撮影を一時停止しました（$reason）")
+                val duration = if (reason == REASON_MANUAL) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+                Toast.makeText(
+                    this,
+                    pauseMessage(reason, detail),
+                    duration,
+                ).show()
             }
         }
     }
+
+    private fun pauseMessage(reason: String, detail: String?): String =
+        when (reason) {
+            REASON_MANUAL -> "撮影を一時停止しました"
+            "bottom_reached" -> "最下部に到達したため一時停止しました"
+            "max_frames" -> "最大フレーム数に達したため一時停止しました"
+            "max_duration" -> "最大時間に達したため一時停止しました"
+            "low_storage" -> "空き容量不足のため一時停止しました"
+            "thermal_severe" -> "端末温度上昇のため一時停止しました"
+            "screenshot_retry_exhausted" -> "撮影エラーが続いたため一時停止しました"
+            else -> when (detail) {
+                "screen_off" -> "画面が消灯したため一時停止しました"
+                "app_switched" -> "別アプリへ切り替わったため一時停止しました"
+                "gesture_failed" -> "スクロール失敗が続いたため一時停止しました"
+                else -> "エラーのため一時停止しました"
+            }
+        }
 
     private fun registerScreenReceiver() {
         if (isScreenReceiverRegistered) return
