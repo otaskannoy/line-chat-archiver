@@ -1048,3 +1048,34 @@
 - PR [#12](https://github.com/otaskannoy/line-chat-archiver/pull/12)（`76e8144`、`feat/s1-core-logic` → `main`）：最終 `/gemini review` 3 件（`writeFrame` の `readCaptureLog`・`readSessionMeta` の必須検証・`writePartToStream` 単体ガード）はいずれも非ブロッカー・設計どおりのため収束させて Merge commit でマージし、リモート／ローカルブランチを削除済み。
 - PR [#13](https://github.com/otaskannoy/line-chat-archiver/pull/13)（`4f5a43a`、`feat/s1-ui-service` → `main` へリターゲット後）：最終 `/gemini review` 1 件（`resumeSession` の `readSessionMeta`）は非ブロッカーとして留保し、Merge commit でマージしてリモート／ローカルブランチを削除済み。
 - 留保・実機フォローアップ項目：撮影中の他アプリ／ホーム切替停止（Muse M1）、1×1 透明ウィンドウ上 `screenBrightness=0.01f` の実効性（Muse M2）、`ZipExporter.writePartToStream` 単体の一時停止チェック（Step 3 以降で検討）。
+
+## user-20261224-s1done
+
+- 日時：2026-12-24 19:45 +09:00
+- 担当：ユーザー（Pixel 7 実機操作・PDF 目視確認）、統括・ローカル結合・記録：Antigravity / Gemini Neon
+- テーマ：Step 1（`S1-7`）実機再開・SAF ZIP 保存・WSL2 `stitcher` 実 PDF 結合・目視確認完了
+- 作業識別子：step1-android, s1-7, step3, s3-2
+- 確認した統合先のコミット：`2c57fcf`（`main`）
+- 前提・参照：[user-20261223-mrgs1](#user-20261223-mrgs1)、[docs/plan.md](../plan.md)
+- 引継ぎ：Step 1（`S1-1`〜`S1-7`）全タスク完了。次は Step 3（`S3-1`/`S3-2` の実装済み項目確認および `S3-3` 実機数百フレーム完走・分割 ZIP・クラッシュ再開・`adjustments.json` 微調整の通し検証）。
+
+### [FACT] 実機再開・SAF ZIP・ローカル `stitcher` 結合結果
+
+- 端末シリアル番号・実セッション ID・トーク本文・実画像/PDF は非記載（出力はリポジトリ外のローカルフォルダに限定）。
+- **再開＋手動停止テスト**：
+  - 前日 35 枚セッション（`pause` / `max_frames`、`lastFrameIndex: 34`）から「再開」→ 確認パネル経由で `resume`（`reason: "user_resume"`）を記録。
+  - 再開 1 枚目（`index 35`）をスクロール前に `imageType: "full"`（`0..1080 × 0..2400`）で撮影、続けて `index 36〜42`（`captureRoi`）の 7 枚を撮影。全 43 枚 `status: "ok"`、`.tmp` 残留 0 件。
+  - 右端の赤い停止ボタン押下で `pause` / `reason: "manual_stop"`（`lastFrameIndex: 42`）を確認。
+- **SAF ZIP エクスポート**：
+  - アプリ内「ZIP 保存」で Downloads へ約 **26.7 MB**（`26,704,251 bytes`）の無圧縮 ZIP（1/1）を保存、`adb pull` でリポジトリ外ローカルフォルダへ取り出し（`0.765s`）。
+- **WSL2 `stitcher` 結合・PDF 出力**（手動微調整なし）：
+  - 終了コード **`0`**、処理時間 **`23.3 秒`**（43 枚）。
+  - 信頼度：**`HIGH` 41 / 41**（`LOW: 0`、`FAILED: 0`、継ぎ目プレビュー `0 枚`、`missingFrames: 0`、`forced_breaks: 0`、`warnings: 0`）。
+  - 実測 `dy`：最小 **`643 px`** / 中央値 **`653 px`** / 最大 **`666 px`**（`plannedDy = 684 px`）。
+  - 出力 PDF：**`11 ページ`**（高さ `652〜3239 px`・合計縦長 `28,573 px`・約 **11.1 MB** / `11,131,327 bytes`）。
+  - 目視確認（ユーザー）：継ぎ目・オーバーレイ写り込み・改ページともに問題なし。
+
+### [FACT] 再開境界（`34 → 35 → 36`）での知見（`S3-2`）
+
+- 数値解析（画像内容非読取）により、`34 → 35` が `dy = -12 px` 相当（`660 - 648`）のわずかな戻りずれで `FAILED`（`no_match`）、`35 → 36` が `dy = 660`、`34 → 36` が `dy = 648`（`HIGH`、`score = 0.128`）となっていたことを確認。
+- `stitcher` の `i → i+2` 自動復旧（`recovered_by_skip` / `skipped_frame:35`、`skippedFrames: 1`）が機能し、手動微調整なしで継ぎ目ズレなく結合完了した。

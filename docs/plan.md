@@ -123,8 +123,8 @@
 | --- | --- | --- | --- | --- |
 | Phase 0 | 完了（Pixel 7 / Android 17 / LINE 26.20.0 で全 10 項目実測・確定表反映済み） | `android/` 共通骨格＋`probe` パッケージ、実測ログ | 10 項目すべての実測値・判断結果を `devlog-0001.md` に記録し、第 7 節の確定表をすべて埋める | なし |
 | Step 2（先行） | 完了（PR #6〜#9 マージ済み、`511 passed`） | `samples/minimal_v02/`、`stitcher/` 全機能・テスト | 合成データ（フォルダ/単一ZIP/分割ZIP）で継ぎ目ズレ 0 件、可変長 PDF・`report.json`・継ぎ目プレビュー・不正入力拒否が全件通る | なし |
-| Step 1 | 着手可（Phase 0 完了済み） | `android/` 最小撮影ロガー | 実機 LINE で ROI ガイド線合わせ後 30 フレーム以上を誤爆・メモリリークなく撮影、最下部で自動一時停止、`adb pull` または分割対応 ZIP で転送できる | Phase 0 |
-| Step 3 | 未着手（Step 1・2 待ち） | 再開フロー・統合確認 | 数百フレーム完走、中断/クラッシュ再開（`full` アンカー＋最下部カウント除外）、プレビュー目視からの `adjustments.json` 微調整、PDF 出力が機能する | Step 1, Step 2 |
+| Step 1 | 完了（PR #12・#13 マージ済み、`77 passed`、実機 43 枚＋再開＋SAF ZIP＋PDF 目視確認済み） | `android/` 最小撮影ロガー | 実機 LINE で ROI ガイド線合わせ後 30 フレーム以上を誤爆・メモリリークなく撮影、最下部で自動一時停止、`adb pull` または分割対応 ZIP で転送できる | Phase 0 |
+| Step 3 | 着手可（Step 1・2 完了済み） | 再開フロー・統合確認 | 数百フレーム完走、中断/クラッシュ再開（`full` アンカー＋最下部カウント除外）、プレビュー目視からの `adjustments.json` 微調整、PDF 出力が機能する | Step 1, Step 2 |
 
 ## 5. Phase 0: 実機検証タスク（今すぐ着手可）
 
@@ -228,7 +228,7 @@
 - [x] `S1-4` `[Main]`: `CaptureAccessibilityService` 撮影ループと `takeScreenshot()` リトライ・`settleWaitMs=1300ms`・`WEBP_LOSSLESS q=50`・`HardwareBuffer`/`Bitmap` 確実解放（`use`）・`ACTION_SCREEN_OFF` 停止・ジェスチャ連続失敗停止
 - [x] `S1-5` `[Main]`: `FramePersistence` 実装（`session.json` 生成、`*.tmp`→`sync()`→atomic rename→`capture.jsonl` 追記＋`sync()`、CRC-32［`%08x`, `Locale.US`］、先頭 3 枚 `full` / 通常 `captureRoi`）
 - [x] `S1-6` `[Main]`: `BottomDetector` とリソース監視実装（`cropRect` 基準 `baseRoi` 中央 70% の 64×128 再利用バッファ MAD < 2.0 が 2 回連続、最大フレーム数［初期 1000・設定変更可］、最大時間、空き容量 1GB 未満、`THERMAL_STATUS_SEVERE` 以上、手動停止 → すべて `event: "pause"`＋`reason`）
-- [ ] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…・全パートに `export/partNNN.json`・一時停止中のみ実行＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト（`P0-10` 消灯防止を含む）※Pixel 7 で 35 フレーム・約 76 秒完走（リトライ 0・誤爆 0・消灯なし・`max_frames` 自動一時停止）を確認済み。再開・SAF ZIP 転送確認待ち
+- [x] `S1-7` `[Assistant可]`（単体ロジック）＋`[Main]+[Human]`（実機確認）: `ZipExporter`（無圧縮 `STORE`・500 フレーム分割 `part001.zip`…・全パートに `export/partNNN.json`・一時停止中のみ実行＋SAF 保存／共有）実装と、実機 LINE 30 フレーム以上完走テスト（`P0-10` 消灯防止を含む）※Pixel 7 で 35 枚完走（リトライ 0・誤爆 0・消灯なし・`max_frames` 停止）→ 再開 +8 枚（`full` アンカー・`manual_stop`）→ SAF ZIP（約 26.7 MB）→ WSL2 `stitcher`（exit 0・`41/41 HIGH`・11 ページ PDF 目視確認 OK）を完了
 
 ## 8. Step 3: 長時間運用・再開・手動微調整（Step 1 + Step 2 統合）
 
