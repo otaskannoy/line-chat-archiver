@@ -142,6 +142,31 @@ def test_midpoint_seam_drops_bottom_and_top_edge_artifacts(session, monkeypatch)
     assert np.flatnonzero(is_marker_row).tolist() == [0, segment.height_px - 1]
 
 
+@pytest.mark.parametrize("dy", [1, ROI_H - 1, ROI_H])
+def test_midpoint_seam_boundary_dys(session, monkeypatch, dy):
+    fake_estimate(monkeypatch, {pair: ("HIGH", dy) for pair in [(0, 1), (1, 2), (2, 3), (3, 4)]})
+    result = assemble_session(session)
+    (segment,) = result.segments
+    assert segment.height_px == ROI_H + 4 * dy
+    covered = np.zeros(segment.height_px, dtype=np.int32)
+    for pl in segment.placements:
+        start = pl.y_start + pl.crop_top_in_roi
+        assert pl.y_bottom >= start
+        covered[start : pl.y_bottom] += 1
+    assert (covered == 1).all()
+    for prev, curr in zip(segment.placements, segment.placements[1:], strict=False):
+        assert prev.y_bottom == curr.y_start + curr.crop_top_in_roi
+    canvas = whole(session, segment)
+    for pl in segment.placements:
+        start = pl.y_start + pl.crop_top_in_roi
+        if start < pl.y_bottom:
+            frame_rgb = load_base_roi_rgb(session, pl.frame_index)
+            np.testing.assert_array_equal(
+                canvas[start : pl.y_bottom],
+                frame_rgb[start - pl.y_start : pl.y_bottom - pl.y_start],
+            )
+
+
 def test_sample_session():
     with load_session([SAMPLE]) as loaded:
         result = assemble_session(loaded)

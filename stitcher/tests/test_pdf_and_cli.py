@@ -341,6 +341,23 @@ def test_thin_blank_line_below_min_gap_is_ignored() -> None:
     assert _breaks(pixels, replace(SMALL, break_min_gap_px=1))[0][0] == (0, 300, False)
 
 
+@pytest.mark.parametrize(("gap_height", "expected_bottom"), [(7, 250), (8, 304)])
+def test_break_min_gap_boundary(gap_height: int, expected_bottom: int) -> None:
+    pixels = _canvas(
+        600, [(0, 240, 0, 200), (260, 300, 0, 200), (300 + gap_height, 600, 0, 200)]
+    )
+    assert _breaks(pixels)[0][0] == (0, expected_bottom, False)
+
+
+def test_real_gap_starting_near_extension_limit_is_not_dropped() -> None:
+    # 延長上限 390 の直前（384..394、高さ 10px）の余白を、読み取り窓の端で切り落とさない
+    # （旧読み取り上限 391 では 384..391 = 7px に切断され break_min_gap_px=8 で落ちていた）
+    pixels = _canvas(600, [(0, 384, 0, 200), (394, 600, 0, 200)])
+    spans, warnings = _breaks(pixels)
+    assert spans[0] == (0, 389, False)
+    assert warnings == []
+
+
 def test_default_window_reads_only_around_breaks() -> None:
     pixels = _canvas(20000, [(top, top + 80, 20, 180) for top in range(0, 20000, 100)])
     reads = []

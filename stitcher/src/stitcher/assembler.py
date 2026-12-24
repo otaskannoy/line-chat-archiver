@@ -397,10 +397,11 @@ def write_seam_previews(
 
 
 def _render_seam(session: LoadedSession, transition: TransitionResult) -> Image.Image:
-    """上段に from の下端、下段に to を並べる。
+    """上段に from の下端、下段に to を並べる（`dy` の確認用）。
 
     候補 dy があれば下段は to の新しく増える行から始めるので、dy が正しければ
     赤線の上下が連続して見える。なければ to の上端を並べる。
+    ※ 実際の出力画像での切り替え位置は重なり区間の中央であり、赤線の位置ではない。
     """
     upper = load_base_roi_rgb(session, transition.from_index)
     lower = load_base_roi_rgb(session, transition.to_index)
