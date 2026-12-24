@@ -72,6 +72,7 @@ class StitchConfig:
     date_block_max_height_px: int = 90
     # 以下は正本に数値がなく、実装時に決めた値
     break_blank_max_variance: float = 4.0  # 横 1 行の画素分散がこの値以下なら余白とみなす
+    break_min_gap_px: int = 8  # 細い横線・枠線を余白と誤認しないための最小連続行数
     break_padding_px: int = 10  # 余白帯が広いとき、部品との間に残す行数
     date_block_max_center_ratio: float = 0.05  # 日付区切りの中心ずれの上限（ページ幅に対する比率）
     date_block_max_width_ratio: float = 0.7  # 日付区切りの幅の上限（ページ幅に対する比率）

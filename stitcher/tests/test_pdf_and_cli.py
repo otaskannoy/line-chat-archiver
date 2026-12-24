@@ -331,6 +331,16 @@ def test_break_thresholds_come_from_config(changes: dict[str, float], bottom: in
     assert _breaks(pixels, replace(SMALL, **changes))[0][0] == (0, bottom, False)
 
 
+def test_thin_blank_line_below_min_gap_is_ignored() -> None:
+    # 240..260 は本物の 20px 余白、299..300(1px) と 310..314(4px) は細い単色線
+    pixels = _canvas(600, [(0, 240, 0, 200), (260, 600, 0, 200)])
+    pixels[299:300] = (255, 255, 255)
+    pixels[310:314] = (255, 255, 255)
+
+    assert _breaks(pixels) == ([(0, 250, False), (250, 600, False)], [])
+    assert _breaks(pixels, replace(SMALL, break_min_gap_px=1))[0][0] == (0, 300, False)
+
+
 def test_default_window_reads_only_around_breaks() -> None:
     pixels = _canvas(20000, [(top, top + 80, 20, 180) for top in range(0, 20000, 100)])
     reads = []

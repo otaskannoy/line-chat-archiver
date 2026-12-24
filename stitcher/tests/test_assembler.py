@@ -107,7 +107,10 @@ def test_stitch_full_and_capture_roi(session):
     assert segment.width_px == 270
     assert segment.height_px == ROI_H + 4 * DY
     assert [p.y_start for p in segment.placements] == [0, DY, 2 * DY, 3 * DY, 4 * DY]
-    assert [p.crop_top_in_roi for p in segment.placements] == [0] + [ROI_H - DY] * 4
+    overlap_mid = (ROI_H - DY) // 2
+    assert [p.crop_top_in_roi for p in segment.placements] == [0] + [overlap_mid] * 4
+    for prev, curr in zip(segment.placements, segment.placements[1:], strict=False):
+        assert prev.y_bottom == curr.y_start + curr.crop_top_in_roi
     placed = [(i, i * DY) for i in range(5)]
     np.testing.assert_array_equal(
         whole(session, segment), expected_image(session, placed, segment.height_px)
@@ -116,6 +119,27 @@ def test_stitch_full_and_capture_roi(session):
     assert (summary.total_frames, summary.used_frames, summary.dedup_frames) == (5, 5, 0)
     assert result.report.exit_code == 0
     assert result.report.pages == ()
+
+
+def test_midpoint_seam_drops_bottom_and_top_edge_artifacts(session, monkeypatch):
+    """baseRoi 上下端の 1px 境界線が、重なり区間の中央で切り替えることで途中に残らないこと。"""
+    orig_load = assembler.load_base_roi_rgb
+    marker = np.array([255, 0, 255], dtype=np.uint8)
+
+    def load_with_edge_border(loaded, index):
+        img = orig_load(loaded, index).copy()
+        img[0] = marker
+        img[-1] = marker
+        return img
+
+    monkeypatch.setattr(assembler, "load_base_roi_rgb", load_with_edge_border)
+    fake_estimate(monkeypatch, {})
+    result = assemble_session(session)
+    (segment,) = result.segments
+    canvas = whole(session, segment)
+
+    is_marker_row = np.all(canvas == marker, axis=(1, 2))
+    assert np.flatnonzero(is_marker_row).tolist() == [0, segment.height_px - 1]
 
 
 def test_sample_session():

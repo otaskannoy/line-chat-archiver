@@ -53,8 +53,8 @@ class FramePlacement:
 
     frame_index: int
     y_start: int  # baseRoi の行 0 を置くセグメント内の Y 座標
-    crop_top_in_roi: int  # 出力に新しく足す baseRoi 内の先頭行
-    y_bottom: int
+    crop_top_in_roi: int  # 出力に新しく足す baseRoi 内の先頭行（重なりの中央で切り替える）
+    y_bottom: int  # 出力に描く下端（排他）。重なる次フレームがあれば中央の継ぎ目まで縮める
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,7 +271,15 @@ def _stitch(
         placements = state.segments[-1][0]
         previous = placements[-1]
         y_start = previous.y_start + dy
-        crop_top = max(0, previous.y_bottom - y_start)
+        overlap = previous.y_bottom - y_start
+        if overlap > 0:
+            # baseRoi 上下端の数 px にヘッダや入力欄の境界線が掛かっても途中に焼き込まないよう、
+            # 重なり区間の中央で前フレームから次フレームへ切り替える。
+            seam = max(previous.y_start + previous.crop_top_in_roi, y_start + overlap // 2)
+            placements[-1] = replace(previous, y_bottom=seam)
+            crop_top = seam - y_start
+        else:
+            crop_top = 0
         placements.append(FramePlacement(frame.index, y_start, crop_top, y_start + height))
 
     while True:

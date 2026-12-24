@@ -262,7 +262,12 @@ class _Rows:
         blank = np.concatenate([[False], variance <= config.break_blank_max_variance, [False]])
         edges = np.flatnonzero(blank[1:] != blank[:-1]) + top
         starts, ends = edges[::2].tolist(), edges[1::2].tolist()
-        return cls(top, pixels, list(zip(starts, ends, strict=True)))
+        gaps = [
+            (start, end)
+            for start, end in zip(starts, ends, strict=True)
+            if end - start >= config.break_min_gap_px
+        ]
+        return cls(top, pixels, gaps)
 
     def find_break(self, low: int, high: int, target: int, config: StitchConfig) -> int | None:
         """[low, high] で target に最も近い余白の位置を返す。なければ None。"""
