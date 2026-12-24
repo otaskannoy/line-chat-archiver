@@ -1079,3 +1079,27 @@
 
 - 数値解析（画像内容非読取）により、`34 → 35` が `dy = -12 px` 相当（`660 - 648`）のわずかな戻りずれで `FAILED`（`no_match`）、`35 → 36` が `dy = 660`、`34 → 36` が `dy = 648`（`HIGH`、`score = 0.128`）となっていたことを確認。
 - `stitcher` の `i → i+2` 自動復旧（`recovered_by_skip` / `skipped_frame:35`、`skippedFrames: 1`）が機能し、手動微調整なしで継ぎ目ズレなく結合完了した。
+
+## user-20261224-stitchfix
+
+- 日時：2026-12-24 19:58 +09:00
+- 担当：ユーザー（承認）、数値品質検査・修正・検証・記録：Antigravity / Gemini Neon
+- テーマ：ローカル PDF 数値品質チェックで判明した 2 件のバグ修正（重なり中央切り替え・最小余白高さ）
+- 作業識別子：step2-stitcher, step3, bugfix
+- 確認した統合先のコミット：`ea7b171`（`main` → `fix/stitcher-seam-midpoint-and-gap`）
+- 前提・参照：[user-20261224-s1done](#user-20261224-s1done)
+- 引継ぎ：PR 作成済み（未マージ）。次はユーザーによる修正後 PDF の確認・PR マージ、および `S3-3` 実機通し検証。
+
+### [FACT] 発見した不具合・修正内容・前後比較
+
+- 端末シリアル番号・実セッション ID・トーク本文・実画像/PDF は非記載（外部送信ゼロのローカル Python 数値解析のみ）。
+- **不具合 1（`assembler.py`）**：`baseRoi` 下端 1 px（`screen_y = 2068`）に LINE 入力欄境界の純白線（`RGB=[255,255,255]`）が掛かっており、前フレーム最下端で切り替える現行実装では途中の会話へ毎フレーム 1 px 白線が焼き込まれていた。
+  - 修正：`FramePlacement` の切り替え位置を**重なり区間の中央**（`y_start + overlap // 2`、`previous.y_bottom` を短縮）へ変更し、`baseRoi` 上下端の境界線を途中に残さないようにした。
+- **不具合 2（`config.py`・`pdf_writer.py`）**：`_Rows.read()` に最小余白高さがなく、上記 1 px 白線を余白と誤認して 10 箇所中 7 箇所がコンテンツ直上・直下で改ページされていた。
+  - 修正：`StitchConfig.break_min_gap_px = 8` を追加し、8 px 未満の細い横線・枠線を改ページ候補から除外。
+- **単体テスト**：`test_assembler.py`（`test_stitch_full_and_capture_roi` 期待値更新＋`test_midpoint_seam_drops_bottom_and_top_edge_artifacts` 追加）・`test_pdf_and_cli.py`（`test_thin_blank_line_below_min_gap_is_ignored` 追加）→ **`513 passed in 51.00s`**（511 → 513）。
+- **実データ（ローカル ZIP 43 枚）数値品質チェック前後比較**：
+  - 途中の純白 1 px 行（`[255,255,255]`）：毎フレーム混入 → **`0 行`**（最終行 `28572` のみ）
+  - 改ページ：`CLEAN 3 / CONTENT 7 / FORCED 0`（11 ページ） → **`CLEAN 8 / CONTENT 0 / FORCED 1`**（10 ページ、ページ 8 強制分割を正しく警告）
+  - PDF サイズ：`11,131,327 bytes`（11.13 MB） → **`10,027,439 bytes`（10.03 MB、−10%）**
+  - 継ぎ目アラート：`0 件`（`max_ratio = 1.88`）、停止ボタン赤画素（`#C62828`）：`0 px`、カバレッジ `min=1 / max=1 / gaps=0`。

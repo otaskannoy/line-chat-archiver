@@ -53,8 +53,8 @@ class FramePlacement:
 
     frame_index: int
     y_start: int  # baseRoi の行 0 を置くセグメント内の Y 座標
-    crop_top_in_roi: int  # 出力に新しく足す baseRoi 内の先頭行
-    y_bottom: int
+    crop_top_in_roi: int  # 出力に新しく足す baseRoi 内の先頭行（重なりの中央で切り替える）
+    y_bottom: int  # 出力に描く下端（排他）。重なる次フレームがあれば中央の継ぎ目まで縮める
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,7 +271,15 @@ def _stitch(
         placements = state.segments[-1][0]
         previous = placements[-1]
         y_start = previous.y_start + dy
-        crop_top = max(0, previous.y_bottom - y_start)
+        overlap = previous.y_bottom - y_start
+        if overlap > 0:
+            # baseRoi 上下端の数 px にヘッダや入力欄の境界線が掛かっても途中に焼き込まないよう、
+            # 重なり区間の中央で前フレームから次フレームへ切り替える。
+            seam = max(previous.y_start + previous.crop_top_in_roi, y_start + overlap // 2)
+            placements[-1] = replace(previous, y_bottom=seam)
+            crop_top = seam - y_start
+        else:
+            crop_top = 0
         placements.append(FramePlacement(frame.index, y_start, crop_top, y_start + height))
 
     while True:
@@ -389,10 +397,11 @@ def write_seam_previews(
 
 
 def _render_seam(session: LoadedSession, transition: TransitionResult) -> Image.Image:
-    """上段に from の下端、下段に to を並べる。
+    """上段に from の下端、下段に to を並べる（`dy` の確認用）。
 
     候補 dy があれば下段は to の新しく増える行から始めるので、dy が正しければ
     赤線の上下が連続して見える。なければ to の上端を並べる。
+    ※ 実際の出力画像での切り替え位置は重なり区間の中央であり、赤線の位置ではない。
     """
     upper = load_base_roi_rgb(session, transition.from_index)
     lower = load_base_roi_rgb(session, transition.to_index)

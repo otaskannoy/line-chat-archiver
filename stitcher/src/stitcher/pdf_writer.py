@@ -262,7 +262,12 @@ class _Rows:
         blank = np.concatenate([[False], variance <= config.break_blank_max_variance, [False]])
         edges = np.flatnonzero(blank[1:] != blank[:-1]) + top
         starts, ends = edges[::2].tolist(), edges[1::2].tolist()
-        return cls(top, pixels, list(zip(starts, ends, strict=True)))
+        gaps = [
+            (start, end)
+            for start, end in zip(starts, ends, strict=True)
+            if end - start >= config.break_min_gap_px
+        ]
+        return cls(top, pixels, gaps)
 
     def find_break(self, low: int, high: int, target: int, config: StitchConfig) -> int | None:
         """[low, high] で target に最も近い余白の位置を返す。なければ None。"""
@@ -354,7 +359,11 @@ def compute_page_breaks(
             first = max(top, low - margin)
             found: int | None = None
             for limit in (near, far):
-                rows = _Rows.read(read_rows, first, min(limit + 1, height_px), config)
+                # 範囲末尾付近で始まる本物の余白が切断されて break_min_gap_px 未満に見えないよう、
+                # 読み取りだけ最小余白幅ぶん広げる（候補位置は find_break の high が制限する）。
+                rows = _Rows.read(
+                    read_rows, first, min(limit + config.break_min_gap_px, height_px), config
+                )
                 found = rows.find_break(low, min(limit, height_px - 1), target, config)
                 if found is None and height_px <= limit:
                     found = height_px
