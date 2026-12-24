@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-24
-- 反映済み位置：[user-20261224-readme-img（概要図追加・README 更新・Issue #10 クローズ）](devlog-0001.md#user-20261224-readme-img)
+- 反映済み位置：[user-20261224-sub-readmes（サブディレクトリ README 更新）](devlog-0001.md#user-20261224-sub-readmes)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業

@@ -1180,3 +1180,19 @@
 - Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10) をクローズ（`AGENTS.md` 反映および計 15 回以上の実運用確認済み）。
 - `docs/images/overview.png` を新規作成（使い方とデータフローの 1 枚図解、日本語文字・レイアウト目視確認済み）し、`README.md` 冒頭へ埋め込み。
 - `README.md` のステータス・構成・使い方セクションを v1 完成内容へ更新。
+
+## user-20261224-sub-readmes
+
+- 日時：2026-12-24 22:08 +09:00
+- 担当：ユーザー（依頼）、README 更新・記録：Antigravity（モデル名不明・計画策定およびドキュメント更新）
+- テーマ：サブディレクトリ README（`stitcher/`・`android/`・`samples/`）の v1 現状反映
+- 作業識別子：docs, readme
+- 確認した統合先のコミット：`767d324`（`main`）
+- 前提・参照：[user-20261224-readme-img](#user-20261224-readme-img)
+- 引継ぎ：全 README の v1 状態同期完了。
+
+### [FACT] 実施内容
+
+- `stitcher/README.md`: 「置く予定です」の古い記述を置き換え、v1 完成状態・セットアップ・CLI オプション／終了コード・`src/stitcher/` 全 11 モジュール構成・テスト実行方法を記載。
+- `android/README.md`: Phase 0 検証中の古い記述と未チェック項目を置き換え、v1 完成状態・パッケージ／クラス構成・Windows 側ビルド／導入手順・制限付き設定解除・撮影／自動一時停止／再開／SAF 分割 ZIP 手順を記載。
+- `samples/README.md`: 同梱の `minimal_v02/` の構成と、`stitcher/src/stitcher/synthetic.py` による動的テストデータ生成方針を追記。
