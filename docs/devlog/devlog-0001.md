@@ -1164,3 +1164,19 @@
   - Pixel 7 アプリ UI の SAF 保存で `part001.zip`（`1,700,388 bytes`）→ 続行ダイアログ → `part002.zip`（`30,616 bytes`）の 2 パート連続保存に成功。
   - WSL2 `stitcher` へ `part001.zip` のみ渡し、自動連番検出で終了コード **`0`**（`16.58s`）・`510/510` フレーム使用・`509/509 HIGH`（全区間 `dy = 182`）・`missingFrames: 0`・`32 ページ` PDF（`1,224,188 bytes`）出力を確認。
   - 検証後、Pixel 7 上の一時ダミー（`20261224-synth-510*`）は削除済み。
+
+## user-20261224-readme-img
+
+- 日時：2026-12-24 20:50 +09:00
+- 担当：ユーザー（依頼）、図解生成・README 更新・記録：Antigravity / Gemini Neon（図解生成：`image-generator` サブエージェント）
+- テーマ：概要図（`docs/images/overview.png`）の作成、`README.md` の v1 完成状態への更新、Issue #10 クローズ
+- 作業識別子：docs, ops, issue-10
+- 確認した統合先のコミット：`f7c44a9`（`main`）
+- 前提・参照：[user-20261224-s3done](#user-20261224-s3done)、Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10)
+- 引継ぎ：全タスク・ドキュメント整備完了。
+
+### [FACT] 実施内容
+
+- Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10) をクローズ（`AGENTS.md` 反映および計 15 回以上の実運用確認済み）。
+- `docs/images/overview.png` を新規作成（使い方とデータフローの 1 枚図解、日本語文字・レイアウト目視確認済み）し、`README.md` 冒頭へ埋め込み。
+- `README.md` のステータス・構成・使い方セクションを v1 完成内容へ更新。
