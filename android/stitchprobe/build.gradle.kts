@@ -44,6 +44,7 @@ chaquopy {
         getByName("main") {
             // PC 版と同じソースをそのまま使う（複製しない）
             srcDir("../../stitcher/src")
+            srcDir("../app/src/main/python") // android_webp.py を共用する
         }
     }
 }
