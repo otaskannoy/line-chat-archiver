@@ -12,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 class FramePersistenceTest {
 
@@ -216,6 +217,134 @@ class FramePersistenceTest {
         assertIllegalArgument { writeFrame(0, cropRect = RoiRect(1080, 240, 1080, 2112)) }
         assertArrayEquals(before, captureFile.readBytes())
         assertEquals(0, framesDir.list()!!.size)
+    }
+
+    // --- writeFrame の記録済み index の保持 ---
+
+    @Test
+    fun writeFrame_consecutiveWrites_doNotRereadLogAndRejectDuplicates() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+
+        assertReads(0) {
+            (1..5).forEach { writeFrame(it) }
+            assertIllegalState { writeFrame(0) }
+            assertIllegalState { writeFrame(5) }
+            writeFrame(6)
+        }
+        assertEquals((0..6).toList(), frameIndexes())
+    }
+
+    @Test
+    fun writeFrame_externalAppend_isReread() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+        captureFile.appendText("""{"type":"frame","index":5,"file":"frames/00005.webp"}""" + "\n")
+
+        assertReads(1) { assertIllegalState { writeFrame(5) } }
+    }
+
+    @Test
+    fun writeFrame_externalRewriteWithSameLength_isReread() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+        val written = captureFile.lastModified()
+        val rewritten = captureFile.readText().replace("\"index\":0", "\"index\":7")
+        captureFile.writeText(rewritten)
+        assertTrue(captureFile.setLastModified(written + 5_000))
+
+        assertReads(1) { assertIllegalState { writeFrame(7) } }
+        writeFrame(0)
+    }
+
+    @Test
+    fun writeFrame_externalTruncation_allowsRemovedIndex() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+        val before = captureFile.readBytes()
+        writeFrame(1)
+        captureFile.writeBytes(before)
+
+        assertReads(1) { writeFrame(1) }
+        assertEquals(listOf(0, 1), frameIndexes())
+    }
+
+    @Test
+    fun writeFrame_alternatingSessions_keepIndexesSeparate() {
+        val a = dir
+        val b = File(temp.root, "session-b")
+        FramePersistence.createSession(a, meta())
+        FramePersistence.createSession(b, meta("session-b"))
+
+        dir = a
+        writeFrame(0)
+        dir = b
+        writeFrame(0)
+        writeFrame(1)
+        dir = a
+        writeFrame(1)
+        assertIllegalState { writeFrame(0) }
+        assertEquals(listOf(0, 1), frameIndexes())
+        dir = b
+        assertIllegalState { writeFrame(1) }
+        writeFrame(2)
+        assertEquals(listOf(0, 1, 2), frameIndexes())
+    }
+
+    @Test
+    fun writeFrame_afterEventRow_rereadsOnce() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+        event("pause", "manual_stop", lastFrameIndex = 0)
+
+        assertReads(1) {
+            assertIllegalState { writeFrame(0) }
+        }
+        writeFrame(1)
+        assertReads(0) { writeFrame(2) }
+        assertEquals(listOf(0, 1, 2), frameIndexes())
+    }
+
+    @Test
+    fun writeFrame_afterRecovery_continues() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+        captureFile.appendText("""{"type":"frame","index":1,"fi""")
+
+        assertEquals(1, FramePersistence.recoverForResume(dir).nextIndex)
+        event("resume", "crash_recovery", lastFrameIndex = 0)
+        writeFrame(1)
+        assertIllegalState { writeFrame(0) }
+        assertReads(0) { writeFrame(2) }
+        assertEquals(listOf(0, 1, 2), frameIndexes())
+    }
+
+    @Test
+    fun writeFrame_imageWriteFailure_discardsRecordedIndexes() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+        // tmp の位置にディレクトリを置いて、画像の書き込みを失敗させる。
+        assertTrue(File(framesDir, "00001.webp.tmp").mkdir())
+
+        assertThrows(IOException::class.java) { writeFrame(1) }
+
+        assertReads(1) { writeFrame(1) }
+        assertEquals(listOf(0, 1), frameIndexes())
+    }
+
+    @Test
+    fun writeFrame_appendFailure_discardsRecordedIndexes() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+        assertTrue(captureFile.setWritable(false))
+        try {
+            assertThrows(IOException::class.java) { writeFrame(1) }
+        } finally {
+            captureFile.setWritable(true)
+        }
+
+        assertReads(1) { writeFrame(1) }
+        assertEquals(listOf(0, 1), frameIndexes())
     }
 
     // --- appendEvent ---
@@ -469,6 +598,15 @@ class FramePersistenceTest {
 
     private fun rows(): List<JSONObject> =
         captureFile.readText().split("\n").filter { it.isNotBlank() }.map { JSONObject(it) }
+
+    private fun frameIndexes(): List<Int> =
+        rows().filter { it.getString("type") == "frame" }.map { it.getInt("index") }
+
+    private fun assertReads(expected: Int, block: () -> Unit) {
+        val before = FramePersistence.captureLogReadCount
+        block()
+        assertEquals(expected, FramePersistence.captureLogReadCount - before)
+    }
 
     private fun assertJson(expected: String, actual: JSONObject) {
         assertEquals(toMap(JSONObject(expected)), toMap(actual))
