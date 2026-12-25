@@ -1196,3 +1196,45 @@
 - `stitcher/README.md`: 「置く予定です」の古い記述を置き換え、v1 完成状態・セットアップ・CLI オプション／終了コード・`src/stitcher/` 全 11 モジュール構成・テスト実行方法を記載。
 - `android/README.md`: Phase 0 検証中の古い記述と未チェック項目を置き換え、v1 完成状態・パッケージ／クラス構成・Windows 側ビルド／導入手順・制限付き設定解除・撮影／自動一時停止／再開／SAF 分割 ZIP 手順を記載。
 - `samples/README.md`: 同梱の `minimal_v02/` の構成と、`stitcher/src/stitcher/synthetic.py` による動的テストデータ生成方針を追記。
+
+## user-20261225-handover-v2
+
+- 日時：2026-12-25 18:22 +09:00
+- 担当：ユーザー（依頼・実機確認）、検証・統括・記録：Antigravity（計画：Gemini Neon、実行：モデル名不明）、独立設計レビュー：Claude Code / Opus 5.6
+- テーマ：Issue #16（Android アプリ一本化）の妥当性検証・設計レビュー統合・他 LLM 向け引継ぎ記録
+- 作業識別子：issue-16, v2-on-device, handover
+- 確認した統合先のコミット：`b2faafb`（`main`）
+- 前提・参照：[user-20261224-sub-readmes](#user-20261224-sub-readmes)、Issue [#16](https://github.com/otaskannoy/line-chat-archiver/issues/16)
+- 引継ぎ：v1 は `b2faafb` で全完了。次は Issue #16 の未決 2 点（Chaquopy 試作承認・着手順序承認）をユーザー確認のうえ、`G3`（Python 版再開境界の負 `dy` 復旧）→ `G0/G1/G2`（事前検証ゲート）へ進む。
+
+### [FACT] 現状と実運用で得た技術知見（抽象・数値のみ）
+
+- 端末シリアル番号・実セッション ID・トーク本文・実画像/PDF・個人ローカルパスは非記載。
+- **v1 リポジトリ状態**：`main` = `b2faafb`（作業ツリークリーン・push 済み）。`stitcher/` `519 passed`、`android/` `92 passed`。全 README（ルート＋`stitcher/`・`android/`・`samples/`）最新化済み。オープン Issue は #16 のみ。
+- **長尺実運用（Android 17 端末）で得た一般知見**：
+  - 1,000 枚超の連続撮影（約 36 分）がリトライ 0 回で安定稼働。1,030 枚（`baseRoi` `1080×1502`）の WSL2 `stitcher` 結合は全工程 **6 分 12 秒（約 0.36 秒/枚）**、可逆 PDF **192 ページ・約 80 MB**。
+  - 再開境界で画面が約 1 スクロール分上へ戻った状態（`-534 px`）と再開直後 1 回目のスクロール空振り／不足が重なると、現行 `i -> i+2`（1 枚スキップ）では届かず `FAILED` となる事象を確認（手動 `adjustments.json` で `i -> i+3` / `dy = +8 px` 接続は可能）。
+  - Android のおやすみモード（グレースケール）発動中も、`AccessibilityService.takeScreenshot()` の取得画像自体はフルカラー（RGB）のまま維持されることを数値確認。
+  - 潜在ボトルネックとして `FramePersistence.writeFrame()`（`FramePersistence.kt:177`）が毎回 `capture.jsonl` 全体を読み直す構造（O(N²)）を確認（数千枚級運用前の改善対象）。
+
+### [FACT] Issue #16 妥当性検証・設計レビュー結果（Issue 本文へ反映済み）
+
+- **目的の明確化**：「自分が PC なしで撮影〜PDF 化〜共有まで端末内完結できること」。人への配布（APK 導入・制限付き設定・アクセシビリティ権限・開発者確認・高度な保護機能など）は別スコープに切り分け。
+- **プライバシー方針整合**：「アプリ自体は外部送信しない。Drive 等への共有は利用者自身の明示操作のみ」。
+- **方式比較**：まず **案 A: Chaquopy（Python 組み込み）** を最小試作（`G1/G2`）し、不合格時のみ **案 B: 純 Kotlin 移植** へ切替。
+  - Chaquopy 17.2 は AGP 7.3〜9.5・Python 3.10〜3.15・API 24+ 対応（12.0.1 以降は無料 OSS）。PC 上で arm64 配布版と同版の NumPy `1.26.2` + Pillow `11.0.0` + Python `3.12` にて `stitcher` 全 `519 passed` を確認済み。
+  - 案 B になった場合は、`stitch.core`（Android 非依存・JVM ゴールデン照合）＋`Bitmap` 色空間変換回避（`copyPixelsToBuffer()`）＋PNG Up 固定＋`Deflater` レベル 6（`IHDR` 検査付き）を採用。
+- **合意済み設計方針**：
+  1. 撮影中並行推定は不採用（GC/CPU 競合・`settleWaitMs` ブレ・撮影自体の `THERMAL_STATUS_SEVERE` 停止リスク回避）、**撮影後にアプリ画面のボタンからバックグラウンド結合**。
+  2. `targetSdk 35` Foreground Service（`mediaProcessing`、`onTimeout()` 必須、`PARTIAL_WAKE_LOCK` 併用、AndroidX 不要）を **`android:process=":stitch"` へプロセス分離**（撮影中判定はディスク上の `pause` で確認）。
+  3. `sessions/<id>/` は完全不変（読み取り専用）を維持。作業領域は `stitch_work/<id>/`（1 ペアごとに `transitions.jsonl` 追記、先頭に `capture.jsonl` 長/ハッシュ・アルゴリズム版・設定ハッシュ記録）。完成 PDF は **`MediaStore.Downloads`（`IS_PENDING`）へ保存**（アンインストール消失防止＋`content://` URI 共有）。
+  4. 初期版 PDF 圧縮は **可逆のみ**（必要時のみ `G7` 実測で JPEG 選択を追加）。
+  5. 再開境界はスキップ幅拡張ではなく、**`capture.jsonl` の `resume` イベント直後 1 ペアのみ負の `dy` 許容探索（`[-(H-128), H-128]`、`HIGH` のみ＋閉路検査＋基準超過まで出力スキップ）** を Python 正本で先行実装（`G3`）。
+  6. 元フレーム削除は失敗 0 件・Downloads 保存・PDF 閲覧確認後の手動操作のみ。ZIP 保存と `stitcher/` は維持。
+- **事前検証ゲート**：`G0〜G8` を [Issue #16](https://github.com/otaskannoy/line-chat-archiver/issues/16) に定義済み（`G0〜G3` 合格後に本実装へ入る方針）。
+
+### [NEXT] 次担当 LLM への引継ぎ手順
+
+1. ユーザーへ Issue #16 の未決 2 点を確認する：① Chaquopy 試作（`G1/G2`、外部依存追加）の承認、② 着手順序（`G3` Python 再開境界改善 → `G0/G1/G2` 検証ゲート → 最小導線実装、および `FramePersistence.writeFrame()` O(N²) 改善・再開後 1 回目スクロール空振り調査の組み込み）の承認。
+2. 承認内容に従い、まず `G3` または `G0〜G2` から着手する。
+3. 別途、ユーザーが手元の長尺撮影の再開・ローカル結合を進める場合は、`AGENTS.md` のプライバシー厳守（実画像・実 PDF・実セッション ID・端末シリアル番号を Git / ログ / 外部 LLM へ出さない）を徹底する。
