@@ -34,6 +34,10 @@ class SyntheticSpec:
 
     dys は隣接フレーム間の真の移動量（長さ frame_count - 1）で、テストの正解値になる。
     None なら全区間 planned_dy。0 を入れると重複フレーム、負値を入れると上方向への戻りになる。
+
+    resume_after の各 index i は、frame i の直後で撮影を一時停止して再開したことを表し、
+    frame i の行の後に pause（manual_stop）と resume（user_resume）のイベント行を書く。
+    画面の移動量は dys のままで、再開 1 枚目を full にするかも full_frame_indices で指定する。
     """
 
     seed: int = 0
@@ -57,6 +61,7 @@ class SyntheticSpec:
     full_frame_indices: frozenset[int] = frozenset({0, 1, 2})  # 残りは captureRoi
     missing_indices: frozenset[int] = frozenset()  # 行はあるが画像ファイルがない
     corrupt_indices: frozenset[int] = frozenset()  # 画像の内容と crc32 が一致しない
+    resume_after: frozenset[int] = frozenset()  # この index の直後に一時停止と再開がある
 
 
 _CREATED_AT = datetime.fromisoformat("2026-12-21T20:30:00+09:00")
@@ -108,6 +113,8 @@ def _validate(spec: SyntheticSpec) -> None:
         raise ValueError("missing_indices / corrupt_indices に範囲外の index があります")
     if spec.missing_indices & spec.corrupt_indices:
         raise ValueError("missing_indices と corrupt_indices に同じ index があります")
+    if not spec.resume_after <= frozenset(range(spec.frame_count - 1)):
+        raise ValueError("resume_after は 0 以上 frame_count - 1 未満の index にしてください")
 
 
 def _scroll_offsets(spec: SyntheticSpec) -> list[int]:
@@ -268,6 +275,24 @@ def _session_json(spec: SyntheticSpec) -> dict[str, Any]:
     }
 
 
+def _pause_resume_rows(index: int, captured_at: datetime) -> list[dict[str, Any]]:
+    """frame index の撮影後、次のフレーム（2 秒後）までに一時停止して再開したイベント行。"""
+    return [
+        {
+            "type": "event",
+            "event": event,
+            "occurredAt": (captured_at + timedelta(milliseconds=delay_ms)).isoformat(),
+            "lastFrameIndex": index,
+            "reason": reason,
+            "detail": None,
+        }
+        for event, reason, delay_ms in (
+            ("pause", "manual_stop", 500),
+            ("resume", "user_resume", 1500),
+        )
+    ]
+
+
 def generate_synthetic_session(output_dir: Path, spec: SyntheticSpec) -> Path:
     """output_dir/<session_id>/ にセッションを作り、そのパスを返す。
 
@@ -304,6 +329,7 @@ def generate_synthetic_session(output_dir: Path, spec: SyntheticSpec) -> Path:
         screen = _render_screen(spec, chrome, items, offset, index)
         data = _encode(screen[rect.top : rect.bottom, rect.left : rect.right], spec.image_format)
         file = f"frames/{index:05d}{extension}"
+        captured_at = _CREATED_AT + timedelta(seconds=2 + 2 * index)
         rows.append(
             {
                 "type": "frame",
@@ -311,12 +337,14 @@ def generate_synthetic_session(output_dir: Path, spec: SyntheticSpec) -> Path:
                 "file": file,
                 "byteSize": len(data),
                 "crc32": format(zlib.crc32(data), "08x"),
-                "capturedAt": (_CREATED_AT + timedelta(seconds=2 + 2 * index)).isoformat(),
+                "capturedAt": captured_at.isoformat(),
                 "status": "ok",
                 "imageType": "full" if is_full else "captureRoi",
                 "cropRect": _rect_json(rect),
             }
         )
+        if index in spec.resume_after:
+            rows.extend(_pause_resume_rows(index, captured_at))
         if index in spec.missing_indices:
             continue
         if index in spec.corrupt_indices:

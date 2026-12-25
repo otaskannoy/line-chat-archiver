@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import zipfile
 import zlib
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -361,3 +363,54 @@ def test_minimal_sample_fixture() -> None:
     assert adjustments["formatVersion"] == "0.2"
     (override,) = adjustments["overrides"]
     assert (override["fromIndex"], override["toIndex"], override["dy"]) == (2, 3, 182)
+
+
+def test_resume_after_writes_pause_and_resume_rows(tmp_path: Path) -> None:
+    spec = replace(SPEC, resume_after=frozenset({0, 2}))
+    session_dir = generate_synthetic_session(tmp_path, spec)
+    rows = _rows(session_dir)
+    assert [row.get("index", row.get("event")) for row in rows] == [
+        "start", 0, "pause", "resume", 1, 2, "pause", "resume", 3,
+    ]  # fmt: skip
+    events = [row for row in rows if row["type"] == "event"][1:]
+    assert [
+        (row["event"], row["reason"], row["lastFrameIndex"], row["detail"]) for row in events
+    ] == [
+        ("pause", "manual_stop", 0, None),
+        ("resume", "user_resume", 0, None),
+        ("pause", "manual_stop", 2, None),
+        ("resume", "user_resume", 2, None),
+    ]
+    times = [datetime.fromisoformat(row.get("occurredAt", row.get("capturedAt"))) for row in rows]
+    assert all(earlier < later for earlier, later in zip(times, times[1:], strict=False))
+
+    with load_session([session_dir]) as session:
+        assert [frame.index for frame in session.frames] == [0, 1, 2, 3]
+        assert [(e.event, e.last_frame_index) for e in session.events] == [
+            ("start", None),
+            ("pause", 0),
+            ("resume", 0),
+            ("pause", 2),
+            ("resume", 2),
+        ]
+
+
+def test_resume_after_changes_only_event_rows(tmp_path: Path) -> None:
+    plain = _files(generate_synthetic_session(tmp_path / "plain", SPEC))
+    spec = replace(SPEC, resume_after=frozenset({1}))
+    resumed = _files(generate_synthetic_session(tmp_path / "resumed", spec))
+    log = resumed.pop("capture.jsonl")
+    original = plain.pop("capture.jsonl")
+    assert resumed == plain
+    lines = log.splitlines(keepends=True)
+    kept = [line for line in lines if not re.search(rb'"(pause|resume)"', line)]
+    assert b"".join(kept) == original
+    assert len(lines) == len(kept) + 2
+
+
+@pytest.mark.parametrize("index", [-1, 3, 4])
+def test_resume_after_out_of_range_writes_nothing(tmp_path: Path, index: int) -> None:
+    spec = replace(SPEC, resume_after=frozenset({index}))
+    with pytest.raises(ValueError, match="resume_after"):
+        generate_synthetic_session(tmp_path / "out", spec)
+    assert not (tmp_path / "out").exists()
