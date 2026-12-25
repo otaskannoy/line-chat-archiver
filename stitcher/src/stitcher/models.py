@@ -35,6 +35,11 @@ IMAGE_FORMAT_EXTENSIONS: Mapping[ImageFormat, str] = MappingProxyType(
 )
 
 
+# 進み具合の通知。(段階, 済んだ量, 全体量) を渡す。段階は "match"（枚数）か "pdf"（縦の px）。
+# ここで例外を投げると処理を中断でき、書きかけの出力は残らない。
+ProgressCallback = Callable[[str, int, int], None]
+
+
 class StitcherError(Exception):
     """stitcher が利用者向けに報告するエラーの基底クラス。"""
 

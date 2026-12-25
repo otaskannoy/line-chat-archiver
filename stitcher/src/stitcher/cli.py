@@ -13,7 +13,7 @@ from pathlib import Path
 
 from stitcher.assembler import assemble_session, write_report_json, write_seam_previews
 from stitcher.config import StitchConfig
-from stitcher.models import PageSpan, StitcherError, StitchReport, ValidationError
+from stitcher.models import PageSpan, ProgressCallback, StitcherError, StitchReport, ValidationError
 from stitcher.pdf_writer import write_pages_and_pdf
 from stitcher.session_loader import _detect_parts, load_session
 
@@ -84,17 +84,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """CLI を実行し、終了コードを返す。引数エラー時は argparse が終了コード 2 で終了する。"""
+def main(
+    argv: Sequence[str] | None = None, *, progress: ProgressCallback | None = None
+) -> int:
+    """CLI を実行し、終了コードを返す。引数エラー時は argparse が終了コード 2 で終了する。
+
+    progress は、Android アプリなど Python から呼ぶ側が進み具合の表示と中断に使う。
+    """
     args = build_parser().parse_args(argv)
     try:
-        return _run(args)
+        return _run(args, progress)
     except (StitcherError, OSError) as error:
         print(f"エラー: {error}", file=sys.stderr)
         return EXIT_INVALID
 
 
-def _run(args: argparse.Namespace) -> int:
+def _run(args: argparse.Namespace, progress: ProgressCallback | None) -> int:
     output: Path = args.output
     draft_pdf = output.with_name(f"{output.stem}.draft.pdf")
     failed_report = args.report or output.with_name(f"{output.stem}.report.json")
@@ -119,7 +124,7 @@ def _run(args: argparse.Namespace) -> int:
         _log(f"手動微調整: {session.adjustments_source or 'なし'}")
         for warning in session.warnings:
             _log(f"警告: {warning}")
-        assembly = assemble_session(session, config=config)
+        assembly = assemble_session(session, config=config, progress=progress)
         report = assembly.report
         pdf_path = draft_pdf if assembly.has_failed else output
         report_path = failed_report if assembly.has_failed else args.report
@@ -164,6 +169,7 @@ def _run(args: argparse.Namespace) -> int:
                 pages_dir=args.pages_dir,
                 pages_format=args.pages_format,
                 before_commit=write_diagnostics,
+                progress=progress,
             )
         finally:
             if temporary_report is not None:

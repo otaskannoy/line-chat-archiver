@@ -20,6 +20,7 @@ from stitcher.models import (
     AdjustmentOverride,
     FrameRecord,
     LoadedSession,
+    ProgressCallback,
     SessionMeta,
     StitchReport,
     StitchSummary,
@@ -173,6 +174,7 @@ def assemble_session(
     thresholds: OverlapThresholds | None = None,
     seam_preview_dir: Path | None = None,
     generated_at: str | None = None,
+    progress: ProgressCallback | None = None,
 ) -> AssemblyResult:
     """フレームのつなぎを決め、セグメント構成と診断レポートを返す。
 
@@ -187,7 +189,7 @@ def assemble_session(
     if not usable:
         raise ValidationError("有効なフレームが 0 枚です")
 
-    state = _stitch(session, usable, config, thresholds)
+    state = _stitch(session, usable, config, thresholds, progress)
     transitions = tuple(state.transitions)
     if seam_preview_dir is not None:
         transitions = write_seam_previews(session, transitions, seam_preview_dir)
@@ -234,6 +236,7 @@ def _stitch(
     usable: list[FrameRecord],
     config: StitchConfig,
     thresholds: OverlapThresholds | None,
+    progress: ProgressCallback | None = None,
 ) -> _Stitching:
     meta = session.meta
     height = meta.base_roi.height
@@ -356,6 +359,8 @@ def _stitch(
         placements.append(FramePlacement(frame.index, y_start, crop_top, y_start + height))
 
     while True:
+        if progress is not None:
+            progress("match", position, len(usable))
         override = None
         for index in aliases:
             if index in overrides_by_from:

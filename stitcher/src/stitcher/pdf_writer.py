@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from stitcher.assembler import AssemblyResult, SegmentPlan, SegmentRenderer
 from stitcher.config import PagesFormat, StitchConfig
-from stitcher.models import LoadedSession, PageSpan
+from stitcher.models import LoadedSession, PageSpan, ProgressCallback
 
 # 改ページ位置の探索とページ描画で同じフレームを何度も復号しないための枚数（約 1 ページ分）
 _CACHED_FRAMES = 6
@@ -410,6 +410,7 @@ def write_pages_and_pdf(
     pages_dir: Path | None = None,
     pages_format: PagesFormat | None = None,
     before_commit: Callable[[tuple[PageSpan, ...]], Sequence[tuple[Path, Path]]] | None = None,
+    progress: ProgressCallback | None = None,
 ) -> tuple[tuple[PageSpan, ...], list[str]]:
     """全セグメントをページに分けて PDF へ書き出し、(ページ, 警告) を返す。
 
@@ -428,6 +429,7 @@ def write_pages_and_pdf(
     warnings: list[str] = []
     staging: Path | None = None
     offset = 0
+    total_height = sum(segment.height_px for segment in assembly.segments)
     try:
         with StreamingPdfWriter(output_pdf, assembly.meta.device.density_dpi, config=config) as pdf:
             if pages_dir is not None and not draft:
@@ -455,6 +457,8 @@ def write_pages_and_pdf(
                             span, top_px=span.top_px + offset, bottom_px=span.bottom_px + offset
                         )
                     )
+                    if progress is not None:
+                        progress("pdf", offset + span.bottom_px, total_height)
                 offset += segment.height_px
 
             pdf.finish()
