@@ -295,7 +295,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         hideProbeOverlay()
 
         val bounds = screenBounds()
-        val config = ResourceConfig(maxFrames = roiPrefs.loadMaxFrames())
+        val config = roiPrefs.loadResourceConfig()
         prepareRun(RESUME_FAILED) {
             val meta = FramePersistence.readSessionMeta(sessionDir)
             checkScreenSize(meta, bounds)
@@ -359,7 +359,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         val baseRoi = roiPrefs.computeCurrentBaseRoi(bounds.width(), bounds.height())
         val captureRoi = RoiPrefs.computeCaptureRoi(baseRoi, bounds.height())
         val densityDpi = resources.configuration.densityDpi
-        val config = ResourceConfig(maxFrames = roiPrefs.loadMaxFrames())
+        val config = roiPrefs.loadResourceConfig()
         val sessionId = newSessionId()
         val dir = File(sessionsRootDir(), sessionId)
 

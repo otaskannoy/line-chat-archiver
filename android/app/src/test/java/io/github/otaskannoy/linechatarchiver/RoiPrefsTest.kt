@@ -83,4 +83,25 @@ class RoiPrefsTest {
     private fun assertNear(expected: Int, actual: Int) {
         assertTrue("expected $expected±1 but was $actual", actual in (expected - 1)..(expected + 1))
     }
+
+    @Test
+    fun parseLimit_acceptsOnlyIntegersInRange() {
+        assertEquals(480, RoiPrefs.parseLimit(" 480 ", RoiPrefs.MAX_DURATION_MINUTES_LIMIT))
+        assertEquals(1440, RoiPrefs.parseLimit("1440", RoiPrefs.MAX_DURATION_MINUTES_LIMIT))
+        for (text in listOf("", "0", "-1", "1.5", "1441", "99999999999")) {
+            assertEquals(null, RoiPrefs.parseLimit(text, RoiPrefs.MAX_DURATION_MINUTES_LIMIT))
+        }
+    }
+
+    @Test
+    fun evaluate_usesConfiguredDurationAndKeepsThermalStop() {
+        val overnight = ResourceConfig(maxFrames = 20_000, maxDurationMs = 480 * 60_000L)
+        fun reason(elapsedMinutes: Long, thermal: Int) = ResourceMonitor.evaluate(
+            frameCount = 100, elapsedMs = elapsedMinutes * 60_000L, freeBytes = Long.MAX_VALUE,
+            thermalStatus = thermal, config = overnight,
+        )
+        assertEquals(null, reason(479, 0))
+        assertEquals("max_duration", reason(480, 0))
+        assertEquals("thermal_severe", reason(61, 3))
+    }
 }

@@ -45,6 +45,22 @@ class RoiPrefs(context: Context) {
         prefs.edit().putInt(KEY_MAX_FRAMES, maxFrames).apply()
     }
 
+    /** 連続して撮影する時間の上限（分）。開始・再開のたびに数え直す。 */
+    fun loadMaxDurationMinutes(default: Int = DEFAULT_MAX_DURATION_MINUTES): Int =
+        prefs.getInt(KEY_MAX_DURATION_MINUTES, default)
+
+    fun saveMaxDurationMinutes(minutes: Int) {
+        require(minutes in 1..MAX_DURATION_MINUTES_LIMIT) { "Invalid duration: $minutes" }
+        prefs.edit().putInt(KEY_MAX_DURATION_MINUTES, minutes).apply()
+    }
+
+    /** 設定画面で変えられるのは枚数と時間だけ。空き容量と発熱の上限は固定。 */
+    fun loadResourceConfig(): ResourceConfig =
+        ResourceConfig(
+            maxFrames = loadMaxFrames(),
+            maxDurationMs = loadMaxDurationMinutes() * 60_000L,
+        )
+
     /** 撮影中に画面を暗くするか（省電力オプション）。 */
     fun loadDimScreenEnabled(default: Boolean = false): Boolean =
         prefs.getBoolean(KEY_DIM_SCREEN, default)
@@ -62,9 +78,18 @@ class RoiPrefs(context: Context) {
         private const val KEY_BOTTOM_RATIO = "bottomRatio"
         private const val KEY_MAX_FRAMES = "maxFrames"
         private const val KEY_DIM_SCREEN = "dimScreenEnabled"
+        private const val KEY_MAX_DURATION_MINUTES = "maxDurationMinutes"
         private const val DEFAULT_MAX_FRAMES = 1000
+        private const val DEFAULT_MAX_DURATION_MINUTES = 60
+
+        /** 設定できる最大の撮影時間（24 時間）。 */
+        const val MAX_DURATION_MINUTES_LIMIT = 24 * 60
         private const val DEFAULT_TOP_RATIO = 0.10f
         private const val DEFAULT_BOTTOM_RATIO = 0.88f
+
+        /** 上限値の入力を読む。1 以上 [max] 以下の整数でなければ null。 */
+        fun parseLimit(text: String, max: Int = Int.MAX_VALUE): Int? =
+            text.trim().toIntOrNull()?.takeIf { it in 1..max }
 
         /** 比率から `baseRoi` を求める。範囲外の比率は画面内へ収め、高さは最低 1px を確保する。 */
         fun computeBaseRoi(

@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private lateinit var maxFramesInput: EditText
+    private lateinit var maxDurationInput: EditText
     private lateinit var sessionStatusView: TextView
     private lateinit var exportStatusView: TextView
     private lateinit var sessionList: LinearLayout
@@ -284,7 +285,15 @@ class MainActivity : Activity() {
             hint = getString(R.string.max_frames_label)
         }
         column.addView(maxFramesInput, rowParams(topMargin = dp(4)))
-        column.addButton(R.string.save_settings) { saveMaxFrames() }
+        column.addText(getString(R.string.max_duration_label))
+        maxDurationInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(prefs.loadMaxDurationMinutes().toString())
+            hint = getString(R.string.max_duration_label)
+        }
+        column.addView(maxDurationInput, rowParams(topMargin = dp(4)))
+        column.addText(getString(R.string.limits_guide))
+        column.addButton(R.string.save_settings) { saveLimits() }
 
         val dimCheck = CheckBox(this).apply {
             setText(R.string.dim_screen_option)
@@ -294,13 +303,19 @@ class MainActivity : Activity() {
         column.addView(dimCheck, rowParams(topMargin = dp(4)))
     }
 
-    private fun saveMaxFrames() {
-        val value = maxFramesInput.text.toString().toIntOrNull()
-        if (value == null || value < 1) {
-            maxFramesInput.error = getString(R.string.max_frames_invalid)
-            return
+    private fun saveLimits() {
+        val frames = RoiPrefs.parseLimit(maxFramesInput.text.toString())
+        val minutes = RoiPrefs.parseLimit(maxDurationInput.text.toString(), RoiPrefs.MAX_DURATION_MINUTES_LIMIT)
+        if (frames == null) maxFramesInput.error = getString(R.string.max_frames_invalid)
+        if (minutes == null) {
+            maxDurationInput.error =
+                getString(R.string.max_duration_invalid, RoiPrefs.MAX_DURATION_MINUTES_LIMIT)
         }
-        RoiPrefs(this).saveMaxFrames(value)
+        if (frames == null || minutes == null) return
+        RoiPrefs(this).apply {
+            saveMaxFrames(frames)
+            saveMaxDurationMinutes(minutes)
+        }
         toast(getString(R.string.settings_saved))
     }
 
