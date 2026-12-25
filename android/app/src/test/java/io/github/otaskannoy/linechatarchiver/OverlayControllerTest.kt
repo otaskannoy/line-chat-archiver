@@ -74,4 +74,10 @@ class OverlayControllerTest {
         assertTrue(band.bottom <= 2400)
         assertEquals(80, band.bottom - band.top)
     }
+
+    @Test
+    fun dimBrightness_isPositiveSubPercentValue() {
+        assertTrue(OverlayController.DIM_BRIGHTNESS > 0f)
+        assertTrue(OverlayController.DIM_BRIGHTNESS <= 0.001f)
+    }
 }

@@ -65,4 +65,14 @@ class CaptureGuardTest {
         assertTrue(pauses(target, ime, imePackage = null))
         assertTrue(pauses(target, ime, imePackage = "com.example.otherime"))
     }
+
+    @Test
+    fun transientToastEvent_matchesOnlyNonFullScreenToast() {
+        assertTrue(isTransientToastEvent("android.widget.Toast", isFullScreen = false))
+        assertTrue(isTransientToastEvent("android.widget.Toast\$TN", isFullScreen = false))
+        assertFalse(isTransientToastEvent("android.widget.Toast", isFullScreen = true))
+        assertFalse(isTransientToastEvent("android.widget.Toast\$TN", isFullScreen = true))
+        assertFalse(isTransientToastEvent("android.app.AlertDialog", isFullScreen = false))
+        assertFalse(isTransientToastEvent(null, isFullScreen = false))
+    }
 }

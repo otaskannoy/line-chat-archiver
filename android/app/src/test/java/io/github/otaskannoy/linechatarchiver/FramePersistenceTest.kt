@@ -500,6 +500,7 @@ class FramePersistenceTest {
             """{"type":"frame","index":3}""",
             """{"type":"event","event":123}""",
             """{"type":"event","event":"pause","reason":42}""",
+            """{"type":"event","event":"pause","reason":"other","detail":123}""",
             """{"type":"unknown"}""",
         )
         cases.forEachIndexed { i, badLine ->
@@ -559,6 +560,28 @@ class FramePersistenceTest {
     @Test
     fun listSessions_missingBaseDir_isEmpty() {
         assertEquals(emptyList<SessionSummary>(), FramePersistence.listSessions(File(temp.root, "none")))
+    }
+
+    @Test
+    fun listSessions_readsLastDetailAndNormalizesBlankOrNull() {
+        createIn("with-detail", "2026-12-26T01:00:00+09:00")
+        dir = File(temp.root, "with-detail")
+        event("pause", "other", detail = "app_switched")
+
+        createIn("blank-detail", "2026-12-26T00:30:00+09:00")
+        dir = File(temp.root, "blank-detail")
+        event("pause", "other", detail = "   ")
+
+        createIn("null-detail", "2026-12-26T00:00:00+09:00")
+        dir = File(temp.root, "null-detail")
+        event("pause", "manual_stop", detail = null)
+
+        val sessions = FramePersistence.listSessions(temp.root)
+
+        assertEquals(listOf("with-detail", "blank-detail", "null-detail"), sessions.map { it.sessionId })
+        assertEquals("app_switched", sessions[0].lastDetail)
+        assertNull(sessions[1].lastDetail)
+        assertNull(sessions[2].lastDetail)
     }
 
     // --- ヘルパ ---

@@ -53,6 +53,14 @@ internal fun shouldPauseOnWindowPackage(
         incoming != expected
 
 /**
+ * 一時的な非全画面 Toast 通知ウィンドウのイベントなら `true`。
+ * 非全画面ダイアログや共有シートは画面に写り込むため無視しない。
+ * `className` は端末内判定にのみ使い、ログやファイルへ記録しない。
+ */
+internal fun isTransientToastEvent(className: String?, isFullScreen: Boolean): Boolean =
+    !isFullScreen && (className == "android.widget.Toast" || className == "android.widget.Toast\$TN")
+
+/**
  * 撮影とジェスチャ送出を担うサービス。
  *
  * 画面のテキスト（トーク本文）は読み取らず、ログにも出力しない。
@@ -155,8 +163,9 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // パッケージ名以外のイベント内容は使用しない（本文テキストを読まない・記録しない）。
+        // パッケージ名・クラス名以外のイベント内容は使用しない（本文テキストを読まない・記録しない）。
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (isTransientToastEvent(event.className?.toString(), event.isFullScreen)) return
         val incoming = event.packageName?.toString()
         val imePackage = currentImePackage()
         if (isIgnoredWindowPackage(incoming, packageName, imePackage)) return
@@ -166,6 +175,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         if (expectedTargetPackage == null) {
             expectedTargetPackage = incoming
         } else if (shouldPauseOnWindowPackage(expectedTargetPackage, incoming, packageName, imePackage)) {
+            CaptureDiagnostics.appSwitched(event.isFullScreen, activeFrameCount)
             // 手動停止などの処理中でも、届いた画像は破棄する
             appSwitchedAway = true
             requestPause("other", "app_switched")

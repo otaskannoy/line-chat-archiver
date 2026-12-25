@@ -24,4 +24,16 @@ class CaptureDiagnosticsTest {
             CaptureDiagnostics.formatFrame(timing.copy(isResumeAnchor = true, mad = null)),
         )
     }
+
+    @Test
+    fun formatAppSwitched_containsNoIdentifiers() {
+        assertEquals(
+            "app_switched fullScreen=true frames=55",
+            CaptureDiagnostics.formatAppSwitched(isFullScreen = true, frameCount = 55),
+        )
+        assertEquals(
+            "app_switched fullScreen=false frames=0",
+            CaptureDiagnostics.formatAppSwitched(isFullScreen = false, frameCount = 0),
+        )
+    }
 }

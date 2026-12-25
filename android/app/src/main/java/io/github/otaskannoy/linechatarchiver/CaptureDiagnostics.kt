@@ -25,6 +25,12 @@ object CaptureDiagnostics {
     fun paused(reason: String, detail: String?, nextIndex: Int) =
         log("pause reason=$reason detail=${detail ?: "-"} next=$nextIndex")
 
+    fun appSwitched(isFullScreen: Boolean, frameCount: Int) =
+        log(formatAppSwitched(isFullScreen, frameCount))
+
+    internal fun formatAppSwitched(isFullScreen: Boolean, frameCount: Int): String =
+        "app_switched fullScreen=$isFullScreen frames=$frameCount"
+
     /** `mad` は直前のフレームとの画面の差（0〜255）。0 に近ければ画面が動いていない。 */
     internal fun formatFrame(t: FrameTiming): String {
         val mad = t.mad?.let { String.format(Locale.US, "%.2f", it) } ?: "-"

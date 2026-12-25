@@ -937,7 +937,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         const val P01_COUNT = 10
         const val P01_START_DELAY_MS = 1_000L
 
-        const val MIN_BRIGHTNESS = 0.01f
+        const val MIN_BRIGHTNESS = 0.0001f
         const val BRIGHTNESS_WAIT_MS = 400L
 
         const val P06_TRIALS_PER_METHOD = 5

@@ -1984,3 +1984,53 @@
 | 「未マージの PR はない」に時点を添える | 採用 | 後から読むと誤解しうる |
 | テスト件数に時点を添える | 採用 | 件数は増えるため、古い数字を正と誤認させない |
 | Issue #16 へのリンクを冒頭に置く | 採用 | `G4` などの条件の正本をたどれるようにする |
+
+## user-20261226-d3m9kx
+
+- 日時：2026-12-26 08:42 +09:00
+- 担当：ユーザー（実機操作・調査報告・修正承認）、調査・計画：Antigravity / Gemini Neon、実装・検証・記録：Antigravity（実行モデル名不明）
+- テーマ：Issue #23 の原因特定（`dimScreen` 明るすぎ・停止理由 `other` の詳細不可視・`app_switched` 誤検知懸念）と修正実装
+- 作業識別子：v2-on-device, issue-16, issue-23, g4
+- 確認した統合先のコミット：`dcb1c62`（`main`、PR #22 マージ済み。作業ブランチ `fix/issue-23-dim-and-pause-detail`）
+- 前提・参照：[Issue #23](https://github.com/otaskannoy/line-chat-archiver/issues/23)、[引継ぎサマリ](handover.md)
+- 引継ぎ：PR を作成して自動レビューを確認し、承認を得て `main` へマージする。その後、夜間撮影を再試行して Issue #23 の完了と `G4` を確認する。
+
+### [FACT] 実機調査で判明した原因（Pixel 10 Pro、数値・状態のみ）
+
+- **昨夜の 56 枚セッションの停止理由**：`capture.jsonl` を確認したところ、画面消灯（`screen_off`）ではなく **2 回とも `pause` / `reason="other"` / `detail="app_switched"`** で停止していた。
+  - 1 回目：開始から 88 秒後（40 枚）。端末の画面消灯設定は 60 秒（`screen_off_timeout=60000`）であり、**`FLAG_KEEP_SCREEN_ON` は有効に働いていた**。ユーザーは「明るすぎてスマホを移動させたときに止まったので再開した」と報告。
+  - 2 回目：再開から 35 秒後（56 枚）。ユーザーは停止のきっかけを認識していない。停止してオーバーレイが外れた後に通常の画面ロックがかかったとみられる。
+  - アプリのセッション一覧が `lastReason` のみ表示し `detail` を表示していなかったため、画面上は `other` のみで画面ロック停止に見えていた。
+- **画面の明るさ（`dimScreen`）**：`dumpsys display` の `BrightnessEvent` 実測で、1×1 透明ウィンドウの輝度上書き自体は Pixel 10 Pro でも効いていたが、`0.01f` が明るすぎた。
+  - 現行 `0.01f`：`brt=0.01 (21.1%), nits=23.29, reason=override(...)`（`brtRange=[0.00038, 0.65]`）。
+  - 端末の最小輝度（スライダー 0.0%）：`brt=0.00045 (0.0%), nits=2.00`。
+  - すなわち `0.01f` は最小輝度の **約 11 倍** にあたり、暗い寝室で自動輝度が下がっている状態からアプリ側が 23.3 nit へ引き上げていた。
+- **その他端末設定の確認値**：`screensaver_enabled=1`、`screensaver_activate_on_sleep=1`、`screensaver_activate_on_dock=0`、`stay_on_while_plugged_in=0`。
+
+### [FACT] 修正内容と検証
+
+- `OverlayController.kt`：`DIM_BRIGHTNESS` を `0.01f` → `0.0001f`（`internal const val`）へ変更。
+- `Phase0ProbeController.kt`：`MIN_BRIGHTNESS` を `0.0001f` に揃え、`P0-3` で新値を再検証可能にした。
+- `docs/architecture.md`：輝度最小化の記述を `0.0001f` と実測経緯に更新。
+- `FramePersistence.kt`：`SessionSummary` / `CaptureLog` に `lastDetail: String? = null` を追加し、`event` 行の `detail` 型検証（文字列・`null`・欠落のみ許容）と保持を実装。
+- `MainActivity.kt`：`formatSessionReason()` を追加し、セッション一覧の理由欄に `other (app_switched)` の形式で `detail` を併記。
+- `CaptureAccessibilityService.kt` / `CaptureDiagnostics.kt`：非全画面の `Toast` ウィンドウ（`android.widget.Toast` / `android.widget.Toast$TN`）のみを除外する `isTransientToastEvent()` を追加。`app_switched` 発生時に非識別ログ（`isFullScreen` とフレーム数のみ、アプリ名・クラス名なし）を `LcaDiag` へ記録。
+- ユニットテスト追加（計 +5 件）：`OverlayControllerTest`、`FramePersistenceTest`（`lastDetail` 読込・不正型拒否）、`CaptureGuardTest`（`isTransientToastEvent`）、`CaptureDiagnosticsTest`（`formatAppSwitched`）、`SessionReasonFormatTest`（新規）。
+- ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 46s`、JUnit `tests=115, failures=0, errors=0, skipped=0`（110 → 115）。
+- 実機確認（Pixel 10 Pro）：
+  - `adb.exe install -r` で上書き導入成功（`Success`）。
+  - `P0-3`（`minBrightness=0.0001`・`260,280 px`）：`controlMaxChannelDiff=0`、`dimMaxChannelDiff=0`（RGB 変化完全ゼロ）。
+  - `dumpsys display` の `BrightnessEvent`：`brt=4.4858517E-4 (0.0%), nits=2.00, unclampedBrt=1.0E-4, reason=override(...)`（修正前 `23.29 nit / 21.1%` から約 1/11.6 へ低下）。終了後は自動輝度へ正常復帰。
+  - ユーザー承認のうえコミット・push・PR 作成を実施。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `DIM_BRIGHTNESS` を `0.0001f` に下げる | 採用 | Pixel 10 Pro の最小輝度下限（`0.0%` / 約 2.0 nit）へ安全にクランプさせ、明るさを約 1/11 に抑えるため |
+| `DIM_BRIGHTNESS` を `0.0f`（`BRIGHTNESS_OVERRIDE_OFF`）にする | 不採用 | 端末によってバックライト完全消灯や復帰不能となる不具合を避けるため |
+| 黒オーバーレイの暗幕を重ねる | 先送り | 撮影の瞬間に消す必要があり点滅（ストロボ）の懸念があるため、まず約 2.0 nit の実機評価を行う |
+| セッション一覧へ `detail` を併記する | 採用 | `other` だけでは `screen_off` / `app_switched` / `gesture_failed` 等を判別できないため |
+| 非全画面の `Toast` のみ除外する | 採用 | 放置中の無関係な Toast で `app_switched` 停止しないようにするため |
+| 非全画面ダイアログ全般を除外する | 不採用 | ダイアログや共有シートは撮影画像に写り込むため、従来どおり停止させる |
+| `app_switched` の非識別診断ログを追加する | 採用 | プライバシーを守りつつ（アプリ名・クラス名を出さず）、再発時の全画面有無と枚数を切り分けるため |
