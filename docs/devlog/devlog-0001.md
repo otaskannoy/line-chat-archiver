@@ -1494,3 +1494,32 @@
 
 - 実データ（写真の多いトークなど）での速度と、1,000 枚規模・画面オフでの完走（`G4`）。
 - 16KB ページの端末では、`draft.pdf` の区切り帯の文字描画が失敗する可能性がある。Pixel 10 Pro の現在の設定では該当しない。
+
+## user-20261225-d8s4mk
+
+- 日時：2026-12-25 21:26 +09:00
+- 担当：ユーザー（承認）、実装・検証・記録：Claude Code / Opus 5.6
+- テーマ：`G0` に向けた撮影アプリの診断ログ追加、PR #19 のマージ
+- 作業識別子：v2-on-device, issue-16, g0, pr-19
+- 確認した統合先のコミット：`9308cbc`（`main`、PR #19 マージ済み。作業ブランチ `feat/v2-g0-diagnostics`）
+- 前提・参照：[user-20261225-w2z5ph](#user-20261225-w2z5ph)、[空振りのコード調査](#user-20261225-k4w9fp)
+- 引継ぎ：Pixel 10 Pro に導入し、`adb logcat -s LcaDiag` を記録しながら `G0` の撮影を行う。
+
+### [FACT] 変更
+
+- 端末ログ（タグ `LcaDiag`）に、撮影の開始・スクロールの結果・1 枚ごとの保存・一時停止を出す。ファイルには残さず、セッション形式も変えない。
+- スクロールは、完了・ドラッグ失敗・保持失敗と所要時間を区別する。1 枚ごとに、直前との画面の差（`mad`）、エンコード時間、書き込み時間、バイト数を出す。
+- 出すのは数値と状態だけで、画像・トーク内容・セッション ID・アプリ名は含めない。撮影の流れと停止条件は変更なし。
+
+### [FACT] 検証
+
+- `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL`、JUnit `tests=103, failures=0, errors=0, skipped=0`（101 → 103）。実機での動作は未確認。
+- PR [#19](https://github.com/otaskannoy/line-chat-archiver/pull/19) → Merge commit `9308cbc`。再レビューの medium 5 件は、理由を返信して見送り。
+
+### [PROPOSAL] ログの読み方
+
+| ログ | 考えられる原因 |
+| --- | --- |
+| スクロールが `COMPLETED` で、次の `mad` がほぼ 0 | LINE 側が動かなかった（追加読み込みなど） |
+| `DRAG_FAILED` / `HOLD_FAILED` | 操作のキャンセル、または送出の失敗 |
+| `COMPLETED` で `mad` は大きいが、結合の `dy` が小さい | 移動量の不足 |

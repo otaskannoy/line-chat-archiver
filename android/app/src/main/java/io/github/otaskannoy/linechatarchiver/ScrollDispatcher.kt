@@ -14,6 +14,9 @@ data class ScrollSpec(
     val plannedDy: Int,
 )
 
+/** [ScrollDispatcher.dispatchStep] の結果。失敗は、キャンセルと送出不可の両方を含む。 */
+enum class ScrollOutcome { COMPLETED, DRAG_FAILED, HOLD_FAILED }
+
 /** 終端ホールド付きの下向きステップスクロール（Phase 0 `P0-6` / `P0-7` の確定方式）。 */
 object ScrollDispatcher {
 
@@ -45,12 +48,12 @@ object ScrollDispatcher {
 
     /**
      * ドラッグ（指を離さない）と終端保持の 2 ストロークを順に送る。
-     * どちらかがキャンセル・送出不可なら `onFinished(false)`。
+     * どちらかがキャンセル・送出不可なら、その段階を [ScrollOutcome] で返す。
      */
     fun dispatchStep(
         service: CaptureAccessibilityService,
         spec: ScrollSpec,
-        onFinished: (completed: Boolean) -> Unit,
+        onFinished: (outcome: ScrollOutcome) -> Unit,
     ) {
         val dragPath = Path().apply {
             moveTo(spec.startX.toFloat(), spec.startY.toFloat())
@@ -59,7 +62,7 @@ object ScrollDispatcher {
         val drag = GestureDescription.StrokeDescription(dragPath, 0L, spec.dragDurationMs, true)
         service.runGesture(gestureOf(drag)) { dragged ->
             if (!dragged) {
-                onFinished(false)
+                onFinished(ScrollOutcome.DRAG_FAILED)
             } else {
                 // 保持は 1px の移動で表す。パスは負の座標を使えないため、上端では下へ動かす
                 val holdEndY = if (spec.endY > 0) spec.endY - 1 else spec.endY + 1
@@ -68,7 +71,9 @@ object ScrollDispatcher {
                     lineTo(spec.endX.toFloat(), holdEndY.toFloat())
                 }
                 val hold = drag.continueStroke(holdPath, 0L, spec.holdDurationMs, false)
-                service.runGesture(gestureOf(hold), onFinished)
+                service.runGesture(gestureOf(hold)) { held ->
+                    onFinished(if (held) ScrollOutcome.COMPLETED else ScrollOutcome.HOLD_FAILED)
+                }
             }
         }
     }

@@ -435,6 +435,10 @@ class CaptureAccessibilityService : AccessibilityService() {
                         } else if (pauseRequested) {
                             finishRequestedPause()
                         } else {
+                            CaptureDiagnostics.started(
+                                prepared.nextIndex, prepared.isResumeAnchorPending,
+                                prepared.spec, prepared.meta.settleWaitMs,
+                            )
                             // 調整・確認オーバーレイやタップの波紋が消えるのを待つ
                             schedule(INITIAL_START_DELAY_MS) { startCycle(prepared) }
                         }
@@ -558,14 +562,19 @@ class CaptureAccessibilityService : AccessibilityService() {
         ) { "Invalid cropRect" }
 
         var bottomReached = false
-        if (current.isResumeAnchorPending) {
+        var mad: Double? = null
+        val isResumeAnchor = current.isResumeAnchorPending
+        if (isResumeAnchor) {
             bottomDetector.recordAnchor(BitmapPixelSource(bitmap), fullRect, base)
         } else if (current.lastGestureCompleted) {
-            bottomReached =
-                bottomDetector.feedAndCheckBottom(BitmapPixelSource(bitmap), fullRect, base).bottomReached
+            val result = bottomDetector.feedAndCheckBottom(BitmapPixelSource(bitmap), fullRect, base)
+            bottomReached = result.bottomReached
+            mad = result.mad
         }
 
+        val encodeStartedAt = SystemClock.elapsedRealtime()
         val encoded = encode(bitmap, cropRect, isFull, meta.imageFormat)
+        val encodedAt = SystemClock.elapsedRealtime()
         // エンコード中に画面消灯・別アプリ切替が起きた場合、保存せず破棄する。
         if (screenTurnedOff || appSwitchedAway) return null
         FramePersistence.writeFrame(
@@ -577,6 +586,14 @@ class CaptureAccessibilityService : AccessibilityService() {
             cropRect,
             if (retryCount > 0) "retry_ok" else "ok",
             nowIso(),
+        )
+        CaptureDiagnostics.frame(
+            FrameTiming(
+                index, isResumeAnchor, retryCount, mad,
+                encodeMs = encodedAt - encodeStartedAt,
+                writeMs = SystemClock.elapsedRealtime() - encodedAt,
+                bytes = encoded.size,
+            ),
         )
         current.nextIndex = index + 1
         current.runFrameCount++
@@ -619,8 +636,13 @@ class CaptureAccessibilityService : AccessibilityService() {
 
     private fun scrollToNext(current: CaptureRun) {
         val generation = captureGeneration
+        val dispatchedAt = SystemClock.elapsedRealtime()
         try {
-            ScrollDispatcher.dispatchStep(this, current.spec) { completed ->
+            ScrollDispatcher.dispatchStep(this, current.spec) { outcome ->
+                CaptureDiagnostics.gesture(
+                    current.nextIndex - 1, outcome, SystemClock.elapsedRealtime() - dispatchedAt,
+                )
+                val completed = outcome == ScrollOutcome.COMPLETED
                 // dispatchGesture が同期的に失敗した場合も、呼び出し元を抜けてから進める
                 mainHandler.post {
                     if (generation != captureGeneration) return@post
@@ -657,6 +679,7 @@ class CaptureAccessibilityService : AccessibilityService() {
     private fun finishPause(reason: String, detail: String? = null) {
         val current = run ?: return
         run = null
+        CaptureDiagnostics.paused(reason, detail, current.nextIndex)
         val generation = ++captureGeneration
         pendingStep?.let(mainHandler::removeCallbacks)
         pendingStep = null
