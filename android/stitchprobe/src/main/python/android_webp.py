@@ -42,6 +42,18 @@ class AndroidWebpImageFile(ImageFile.ImageFile):
         return super().load()
 
 
+_buffer = None  # 画像ごとに確保すると、回収されるまで Java 側のメモリに溜まるため使い回す
+
+
+def _pixel_buffer(size: int):
+    """size バイトの作業領域を返す。結合は 1 スレッドで行う前提で、同時には使えない。"""
+    global _buffer
+    if _buffer is None or _buffer.capacity() != size:
+        _buffer = ByteBuffer.allocate(size)
+    _buffer.clear()
+    return _buffer
+
+
 def _decode(data: bytes, size: tuple[int, int]) -> Image.Image:
     options = BitmapFactory.Options()
     options.inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -50,16 +62,14 @@ def _decode(data: bytes, size: tuple[int, int]) -> Image.Image:
     if bitmap is None:
         raise OSError("WebP を展開できません")
     try:
-        if (bitmap.getWidth(), bitmap.getHeight()) != size or (
-            bitmap.getRowBytes() != size[0] * 4
-        ):
+        stride = bitmap.getRowBytes()  # 端末によっては行末に余白が付く
+        if (bitmap.getWidth(), bitmap.getHeight()) != size or stride < size[0] * 4:
             raise OSError("WebP の展開結果が想定と異なります")
         # getPixels() は sRGB へ変換するため、画素の値をそのまま写す（並びは RGBA）
-        buffer = ByteBuffer.allocate(bitmap.getByteCount())
+        buffer = _pixel_buffer(bitmap.getByteCount())
         bitmap.copyPixelsToBuffer(buffer)
-        return Image.frombuffer("RGBA", size, bytes(buffer.array()), "raw", "RGBA", 0, 1).convert(
-            "RGB"
-        )
+        pixels = bytes(buffer.array())
+        return Image.frombuffer("RGBA", size, pixels, "raw", "RGBA", stride, 1).convert("RGB")
     finally:
         bitmap.recycle()
 
