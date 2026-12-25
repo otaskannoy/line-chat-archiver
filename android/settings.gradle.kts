@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "line-chat-archiver"
 include(":app")
+include(":stitchprobe") // Issue #16 G1・G2 の試作
