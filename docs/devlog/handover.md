@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-25
-- 反映済み位置：[user-20261225-c6w2jr（G1 Chaquopy 最小試作）](devlog-0001.md#user-20261225-c6w2jr)
+- 反映済み位置：[user-20261225-v9d4ke（PR #18 レビュー対応）](devlog-0001.md#user-20261225-v9d4ke)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業

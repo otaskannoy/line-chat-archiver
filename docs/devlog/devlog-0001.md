@@ -1389,3 +1389,18 @@
 - 16KB ページ：ネイティブライブラリ 96 個のうち `libfreetype.so` だけが 4KB 整列。16KB ページの端末では、文字を描く処理（`draft.pdf` の区切り帯など）が失敗する可能性がある。
 - 端末上の NumPy 1.26.2 で、行列積の `RuntimeWarning: invalid value` が出る。結果は PC と一致しており、原因は未調査。
 - 端末に検証用アプリ「Stitch Probe」が残っている（`G2` で使う）。
+
+## user-20261225-v9d4ke
+
+- 日時：2026-12-25 20:32 +09:00
+- 担当：ユーザー（承認）、レビュー判断・記録：Claude Code / Opus 5.6、修正：Claude Code / Sonnet 5.6（`w6:p4`）
+- テーマ：PR #18（`G1` 試作）のレビュー指摘への対応
+- 作業識別子：v2-on-device, issue-16, g1, pr-18
+- 確認した統合先のコミット：`e666d4a`（作業ブランチ `feat/v2-g1-chaquopy`）
+- 前提・参照：[user-20261225-c6w2jr](#user-20261225-c6w2jr)、PR [#18](https://github.com/otaskannoy/line-chat-archiver/pull/18)
+- 引継ぎ：`G2` の計測を別ブランチ `feat/v2-g2-performance` で続ける。
+
+### [FACT] 対応内容
+
+- 採用：画面の回転で `ProbeActivity` が作り直され、結果が表示されなくなる問題を、`android:configChanges` の指定で防いだ。
+- 不採用：WebP のヘッダだけを先に読む変更。`stitcher` は 1 枚ずつ読み、圧縮データは既にメモリ上にあるため効果が小さい。色プロファイル付きの画像では、先頭 1,024 バイトだけでは大きさを読めない可能性もある（未検証）。
