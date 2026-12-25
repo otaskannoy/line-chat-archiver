@@ -1,10 +1,12 @@
 package io.github.otaskannoy.linechatarchiver
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentResolver
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -50,11 +52,17 @@ class MainActivity : Activity() {
     private lateinit var sessionStatusView: TextView
     private lateinit var exportStatusView: TextView
     private lateinit var sessionList: LinearLayout
+    private lateinit var stitchStatusView: TextView
+    private lateinit var stitchCancelButton: Button
+    private lateinit var lastPdfView: TextView
+    private lateinit var stitchOpenButton: Button
+    private lateinit var stitchShareButton: Button
 
     private class SessionRow(
         val summary: SessionSummary,
         val resumeButton: Button,
         val exportButton: Button,
+        val pdfButton: Button,
     )
 
     private class PendingExport(
@@ -71,6 +79,8 @@ class MainActivity : Activity() {
     private var lastSeenState: CaptureState? = null
     private var pendingExport: PendingExport? = null
     private var exportPreparing = false
+    private var stitching = false
+    private var stitchedPdf: Uri? = null
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -78,6 +88,7 @@ class MainActivity : Activity() {
     private val statusTicker = object : Runnable {
         override fun run() {
             refreshServiceStatus()
+            refreshStitchStatus()
             refreshCaptureControls()
             handler.postDelayed(this, STATUS_REFRESH_MS)
         }
@@ -163,6 +174,17 @@ class MainActivity : Activity() {
         column.addHeading(R.string.section_sessions)
         column.addText(getString(R.string.sessions_guide))
         column.addButton(R.string.refresh_sessions) { refreshSessions() }
+        stitchStatusView = column.addText()
+        stitchCancelButton = column.addButton(R.string.stitch_cancel) {
+            if (StitchService.isRunning(this)) startService(StitchService.cancelIntent(this))
+        }
+        lastPdfView = column.addText()
+        stitchOpenButton = column.addButton(R.string.stitch_open) {
+            stitchedPdf?.let { openPdf(StitchService.openIntent(it)) }
+        }
+        stitchShareButton = column.addButton(R.string.stitch_share) {
+            stitchedPdf?.let { openPdf(StitchService.shareIntent(this, it)) }
+        }
         exportStatusView = column.addText()
         sessionStatusView = column.addText()
         sessionList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -293,7 +315,7 @@ class MainActivity : Activity() {
         }
 
     private fun isExportBusy(): Boolean =
-        exportPreparing || pendingExport != null || exportWriting
+        exportPreparing || pendingExport != null || exportWriting || stitching
 
     private fun refreshCaptureControls() {
         val service = CaptureAccessibilityService.instance
@@ -317,6 +339,7 @@ class MainActivity : Activity() {
         for (row in sessionRows) {
             row.resumeButton.isEnabled = service != null && idle
             row.exportButton.isEnabled = row.summary.isPaused && idle
+            row.pdfButton.isEnabled = row.summary.isPaused && idle && StitchService.isSupported
         }
         // 撮影の開始・停止で一覧の内容が変わるので読み直す
         if (lastSeenState != state) {
@@ -386,10 +409,61 @@ class MainActivity : Activity() {
                 ),
             )
             val resume = sessionList.addButton(R.string.resume_session) { resumeCapture(summary.dir) }
+            val pdf = sessionList.addButton(R.string.make_pdf) { startStitch(summary.dir) }
             val export = sessionList.addButton(R.string.export_zip) { startExport(summary.dir) }
-            sessionRows.add(SessionRow(summary, resume, export))
+            sessionRows.add(SessionRow(summary, resume, export, pdf))
         }
         refreshCaptureControls()
+    }
+
+    // ---- 端末内での PDF 作成 ----
+
+    private fun startStitch(sessionDir: File) {
+        if (isCaptureEngaged() || isExportBusy() || StitchService.isRunning(this)) return
+        // 許可されなくても PDF は作れる（進み具合はこの画面で分かる）
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+        }
+        // 前回の表示を、今回の結果と取り違えないように消す（最後に作った PDF の記録は残る）
+        StitchStatus.file(filesDir).delete()
+        try {
+            StitchService.start(this, sessionDir)
+        } catch (e: IllegalStateException) {
+            toast(getString(R.string.stitch_failed, e.javaClass.simpleName))
+        }
+        refreshStitchStatus()
+        refreshCaptureControls()
+    }
+
+    private fun refreshStitchStatus() {
+        // 終了直後に古い状態を読まないよう、動作中かどうかを先に調べる
+        stitching = StitchService.isRunning(this)
+        val status = StitchStatus.read(StitchStatus.file(filesDir))
+        val lastPdf = StitchStatus.read(StitchStatus.lastPdfFile(filesDir))
+        stitchedPdf = lastPdf?.pdfUri?.let(Uri::parse)
+        stitchStatusView.setTextIfChanged(
+            when {
+                !StitchService.isSupported -> getString(R.string.stitch_unsupported)
+                stitching -> getString(R.string.stitch_progress, status?.percent ?: 0)
+                status == null -> ""
+                status.state == StitchState.RUNNING -> getString(R.string.stitch_interrupted)
+                else -> StitchService.describe(this, status)
+            },
+        )
+        stitchCancelButton.visibility = if (stitching) View.VISIBLE else View.GONE
+        val resultVisibility = if (stitchedPdf != null) View.VISIBLE else View.GONE
+        lastPdfView.setTextIfChanged(getString(R.string.stitch_last_pdf, lastPdf?.fileName.orEmpty()))
+        lastPdfView.visibility = resultVisibility
+        stitchOpenButton.visibility = resultVisibility
+        stitchShareButton.visibility = resultVisibility
+    }
+
+    private fun openPdf(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            toast(getString(R.string.stitch_open_failed))
+        }
     }
 
     // ---- SAF への ZIP 保存 ----
@@ -712,6 +786,7 @@ class MainActivity : Activity() {
 
         const val STATUS_REFRESH_MS = 1_000L
         const val REQUEST_EXPORT = 1001
+        const val REQUEST_NOTIFICATIONS = 1002
         const val STATE_EXPORT_IN_PROGRESS = "exportInProgress"
         const val STATE_EXPORT_SAVED_PARTS = "exportSavedParts"
         const val STATE_EXPORT_PART_COUNT = "exportPartCount"

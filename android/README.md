@@ -1,6 +1,6 @@
 # android
 
-Kotlin 製の自動撮影ロガーです。慣性を抑えたステップスクロール、静止待機、`AccessibilityService.takeScreenshot()` による撮影、フレームとメタデータの保存、分割 ZIP での SAF 書き出しまでを担当します。重なり推定や PDF 化は PC 側の `stitcher/` で行います。
+Kotlin 製の自動撮影ロガーです。慣性を抑えたステップスクロール、静止待機、`AccessibilityService.takeScreenshot()` による撮影、フレームとメタデータの保存、分割 ZIP での SAF 書き出しまでを担当します。重なり推定と PDF 化は `stitcher/`（Python）が担当し、PC のほか、Chaquopy で組み込んだアプリ内でも実行できます。
 
 現在の状態は **v1 完成** です（Pixel 7 / Android 17 / LINE `26.20.0` で実機通し検証済み、単体テスト `92 passed`）。
 
@@ -18,10 +18,14 @@ Kotlin 製の自動撮影ロガーです。慣性を抑えたステップスク�
 | `BottomDetector` | `baseRoi` 中央領域のグレースケール MAD による最下部到達判定（再開アンカー除外対応） |
 | `ResourceMonitor` | 空き容量・発熱・上限枚数・連続時間上限の評価 |
 | `ZipExporter` | 一時停止中セッションの無圧縮（`STORE`）ZIP 生成・500 枚自動分割・マニフェスト出力・SAF 保存 |
+| `StitchService` / `StitchStatus` | 別プロセス `:stitch` での結合、進捗通知、「ダウンロード」への PDF 保存、画面への状態の受け渡し |
+| `app/src/main/python/` | `stitcher` を呼ぶ入口（`stitch_job.py`）と WebP 読み込みの補完（`android_webp.py`） |
 | **`io.github.otaskannoy.linechatarchiver.probe`** | Phase 0 実機検証用の隔離パッケージ（検証完了済み・参考用） |
 
 - `minSdk 30`（Android 11 以上）、`compileSdk` / `targetSdk` 35
 - 外部 CV ライブラリ、Compose、AndroidX は使いません
+- PDF 作成のため Chaquopy（Python 3.13、NumPy、Pillow）を同梱します。対象は `arm64-v8a` のみ、PDF 作成は Android 15 以上です
+- ビルドには Python 3.13 が必要です。自動検出されない場合は `local.properties` の `chaquopy.buildPython` に `python.exe` のパスを書きます
 - 単体テストは `app/src/test/`（JVM、JUnit 4）
 
 ## ビルドと導入（Windows 側）
@@ -74,7 +78,8 @@ Android 13 以降では、サイドロードしたアプリのアクセシビリ
    - 空き容量 1 GiB 未満（`low_storage`）
    - 強い発熱（`thermal_severe`）
 4. **再開・クラッシュ復旧**: 一時停止中のセッションは一覧の「再開」から続きを撮影できます。強制終了等で `pause` が記録されていないセッションも「再開」→ 停止の操作で安全に復帰できます。
-5. **PC への取り出し**: 一時停止中（末尾が `pause` の状態）のみ、アプリ内の「ZIP 保存」で無圧縮 ZIP（500 枚ごとに `part001.zip`, `part002.zip`... 自動分割・SAF 保存）を実行できます。Debug ビルド時は `adb.exe pull` での直接取り出しも可能です。
+5. **PDF 作成（端末内）**: 一時停止中のセッションで「PDF にする」を押すと、画面を閉じても結合が続き、「ダウンロード」に PDF を保存します。完了後に「PDF を開く」「PDF を共有」を使えます。
+6. **PC への取り出し**: 一時停止中（末尾が `pause` の状態）のみ、アプリ内の「ZIP 保存」で無圧縮 ZIP（500 枚ごとに `part001.zip`, `part002.zip`... 自動分割・SAF 保存）を実行できます。Debug ビルド時は `adb.exe pull` での直接取り出しも可能です。
 
 > **注意**: 実際の LINE のキャプチャ画像、トーク内容、個人情報、端末シリアル番号は、Git・開発ログ・外部 LLM に共有しないでください。`adb.exe devices` の出力にはシリアル番号が含まれます。
 

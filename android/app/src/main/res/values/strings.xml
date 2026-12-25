@@ -59,7 +59,7 @@
     <string name="dim_screen_option">撮影中は画面輝度を最小化する（P0-3 RGB 変化ゼロ確認済み）</string>
 
     <string name="section_sessions">保存済みセッション</string>
-    <string name="sessions_guide">ZIP 保存は一時停止中のセッションだけが対象です（強制終了などで中断したセッションは、一度「再開」→「停止」すると ZIP 保存できます）。一時停止中は LINE 画面をスクロールせず、そのままの位置で再開してください。</string>
+    <string name="sessions_guide">「PDF にする」と「ZIP 保存」は一時停止中のセッションだけが対象です（強制終了などで中断したセッションは、一度「再開」→「停止」すると使えます）。一時停止中は LINE 画面をスクロールせず、そのままの位置で再開してください。</string>
     <string name="refresh_sessions">一覧を更新</string>
     <string name="sessions_loading">読み込み中…</string>
     <string name="sessions_empty">保存済みセッションはありません。</string>
@@ -84,6 +84,25 @@
     <string name="export_interrupted">画面が切り替わったため ZIP 保存が中断されました。最初からやり直してください。</string>
     <string name="export_interrupted_progress">（保存を確認できたのは %1$d/%2$d パート）</string>
     <string name="export_delete_failed">書きかけのファイルを削除できませんでした。保存先で手動で削除してください。</string>
+
+    <string name="make_pdf">PDF にする</string>
+    <string name="stitch_channel">PDF 作成</string>
+    <string name="stitch_running">PDF を作成中</string>
+    <string name="stitch_percent">%1$d%%</string>
+    <string name="stitch_progress">PDF を作成中… %1$d%%（画面を閉じても続きます）</string>
+    <string name="stitch_done">PDF を「ダウンロード」に保存しました（%1$d ページ）</string>
+    <string name="stitch_done_unjoined">PDF を「ダウンロード」に保存しました（%1$d ページ）。つながらない箇所が %2$d 件あり、赤い帯で示しています。</string>
+    <string name="stitch_cancel">中止</string>
+    <string name="stitch_cancelled">PDF 作成を中止しました</string>
+    <string name="stitch_timeout">実行時間の上限に達したため、PDF 作成を中止しました</string>
+    <string name="stitch_too_hot">端末が熱くなったため、PDF 作成を中止しました。冷めてからやり直してください。</string>
+    <string name="stitch_failed">PDF を作成できませんでした: %1$s</string>
+    <string name="stitch_interrupted">PDF 作成が途中で終了しました。もう一度やり直してください。</string>
+    <string name="stitch_unsupported">PDF 作成には Android 15 以降が必要です。</string>
+    <string name="stitch_last_pdf">最後に作った PDF: %1$s</string>
+    <string name="stitch_open">PDF を開く</string>
+    <string name="stitch_share">PDF を共有</string>
+    <string name="stitch_open_failed">PDF を開けませんでした。ファイルが移動・削除されていないか確認してください。</string>
 
     <string name="overlay_roi_start_message">LINE で撮影したいトーク画面を開いてから\n「範囲を調整」を押してください</string>
     <string name="overlay_adjust_roi">範囲を調整</string>
