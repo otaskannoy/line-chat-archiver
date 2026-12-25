@@ -15,7 +15,9 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -38,7 +40,10 @@ class StitchService : Service() {
     /** 中断の理由。null なら続ける。別スレッドから書かれる。 */
     @Volatile
     private var stopMessage: Int? = null
+    /** 作成中のスレッド。[lastStartId] とともにメインスレッドだけで読み書きする。 */
     private var worker: Thread? = null
+    private var lastStartId = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var notifications: NotificationManager
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -52,20 +57,29 @@ class StitchService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         if (intent?.action == ACTION_CANCEL) {
-            stopMessage = R.string.stitch_cancelled
-            if (worker == null) stopSelf()
+            if (worker == null) stopSelf(startId) else stopMessage = R.string.stitch_cancelled
             return START_NOT_STICKY
         }
-        startForeground(
-            NOTIFICATION_PROGRESS,
-            progressNotification(StitchStatus(StitchState.RUNNING)),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING,
-        )
+        try {
+            startForeground(
+                NOTIFICATION_PROGRESS,
+                progressNotification(StitchStatus(StitchState.RUNNING)),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING,
+            )
+        } catch (e: IllegalStateException) {
+            // 1 日あたりの実行時間を使い切っていると開始できない
+            if (worker == null) {
+                saveStatus(StitchStatus(StitchState.FAILED, message = getString(R.string.stitch_timeout)))
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
+        }
         val sessionDir = intent?.getStringExtra(EXTRA_SESSION_DIR)?.let(::File)
         if (worker != null) return START_NOT_STICKY
         if (sessionDir == null) {
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         notifications.cancel(NOTIFICATION_RESULT)
@@ -79,6 +93,12 @@ class StitchService : Service() {
         saveStatus(StitchStatus(StitchState.FAILED, message = getString(R.string.stitch_timeout)))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    override fun onDestroy() {
+        // 作成中にサービスだけが破棄されたら、残ったスレッドも止める
+        if (worker != null && stopMessage == null) stopMessage = R.string.stitch_cancelled
+        super.onDestroy()
     }
 
     private fun runJob(sessionDir: File) {
@@ -100,9 +120,14 @@ class StitchService : Service() {
             wakeLock.release()
         }
         saveStatus(status)
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        notifications.notify(NOTIFICATION_RESULT, resultNotification(status))
-        stopSelf()
+        mainHandler.post {
+            // 終了処理と次の開始が重なっても、次の作成を取りこぼしたり止めたりしないようにする
+            worker = null
+            stopMessage = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            notifications.notify(NOTIFICATION_RESULT, resultNotification(status))
+            stopSelf(lastStartId)
+        }
     }
 
     private fun stitch(sessionDir: File, workDir: File): StitchStatus {
