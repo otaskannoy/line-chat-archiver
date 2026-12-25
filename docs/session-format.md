@@ -236,7 +236,8 @@ Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sy
 
 - 未解決の `FAILED` 区間が残った場合（終了コード `1`）は、`--report` / `--seam-previews` の指定がなくても、`-o` で指定した PDF と同じフォルダに `<stem>.report.json` と `<stem>_seams/` を出力します（`<stem>` は `-o` のファイル名から拡張子を除いたもの）。
 - `adjustmentsSource` は使用した `adjustments.json` のパス（使用しなかった場合は `null`）、`exitCode` は CLI の終了コード（`0` / `1`）です。
-- `summary.skippedFrames` は、`i↔i+2` 復旧や手動指定で飛ばし、結合に使わなかったフレームの数です（重複・欠損は含みません）。`totalFrames` = `usedFrames` + `dedupFrames` + `missingFrames` + `skippedFrames` が成り立ちます。
+- `summary.skippedFrames` は、`i↔i+2` 復旧、再開時の上への戻りの復旧、手動指定で飛ばし、結合に使わなかったフレームの数です（重複・欠損は含みません）。`totalFrames` = `usedFrames` + `dedupFrames` + `missingFrames` + `skippedFrames` が成り立ちます。
+- 再開時の上への戻りを復旧したつなぎは、`warnings` に `recovered_by_skip`・`resume_rewind` と、飛ばした各フレームの `skipped_frame:<index>` を記録します。
 - `pages[].topPx` / `bottomPx` は全区間を上から順に並べた通し座標、`heightPx` はその差（`bottomPx - topPx`）です。`draft.pdf` の区切り帯の高さは含みません。
 
 ```json

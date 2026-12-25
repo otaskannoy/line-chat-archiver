@@ -26,6 +26,7 @@ from stitcher.models import (
 # TransitionResult.warnings に入れる値
 WARNING_DUPLICATE = "duplicate_frame"  # to_index は from_index と同じ画面なので破棄する
 WARNING_RECOVERED = "recovered_by_skip"  # 途中のフレームを飛ばして直接つないだ
+WARNING_RESUME_REWIND = "resume_rewind"  # 再開時に上へ戻った分のフレームを飛ばしてつないだ
 WARNING_SKIPPED_PREFIX = "skipped_frame:"  # 飛ばしたフレームの index が続く
 WARNING_LOW_MARGIN = "low_margin"
 WARNING_HIGH_SCORE = "high_score"
@@ -306,8 +307,14 @@ class _PairSearch:
         return self._fine[dy].value, dy
 
     def evaluate(
-        self, from_index: int, to_index: int, allowed: frozenset[int]
+        self,
+        from_index: int,
+        to_index: int,
+        allowed: frozenset[int],
+        *,
+        allow_rewind: bool = False,
     ) -> TransitionResult:
+        """allowed の範囲で最良の dy を判定する。負の dy は allow_rewind のときだけ結果にする。"""
         ranked, second = self.run(allowed)
         if not ranked:
             return TransitionResult(
@@ -325,9 +332,9 @@ class _PairSearch:
             dy = None
         elif self._is_clamped(best, allowed):
             confidence, dy, warnings = "FAILED", None, (WARNING_OUT_OF_RANGE,)
-        elif confidence == "HIGH" and best <= self._config.duplicate_dy_tolerance_px:
+        elif confidence == "HIGH" and abs(best) <= self._config.duplicate_dy_tolerance_px:
             dy, warnings = 0, (WARNING_DUPLICATE,)
-        elif best < 0:
+        elif best < 0 and not allow_rewind:
             confidence, dy, warnings = "FAILED", None, (WARNING_OUT_OF_RANGE,)
         return TransitionResult(
             from_index, to_index, dy, confidence, score.value,
@@ -422,6 +429,28 @@ def estimate_features_overlap(
     return search.evaluate(from_index, to_index, fallback)
 
 
+def estimate_resume_overlap(
+    a: FrameFeatures,
+    b: FrameFeatures,
+    *,
+    from_index: int = 0,
+    to_index: int = 1,
+    config: StitchConfig | None = None,
+    thresholds: OverlapThresholds | None = None,
+) -> TransitionResult:
+    """撮影の再開をまたぐ 2 フレームの dy を、上方向への戻り（負の dy）も含めて推定する。
+
+    一時停止中に画面が動くと移動量を予測できないため、最小の重なり（min_skip_overlap_px）が
+    残る範囲をすべて調べる。範囲が広く誤一致しやすいので、呼び出し側は HIGH だけを採用すること。
+    """
+    config = config if config is not None else StitchConfig()
+    thresholds = thresholds if thresholds is not None else OverlapThresholds.from_config(config)
+    limit = max(config.duplicate_dy_tolerance_px, a.fine.height - config.min_skip_overlap_px)
+    return _PairSearch(a, b, config, thresholds).evaluate(
+        from_index, to_index, frozenset(range(-limit, limit + 1)), allow_rewind=True
+    )
+
+
 def estimate_pair_overlap(
     img_a: np.ndarray,
     rect_a: Rect,
@@ -472,6 +501,8 @@ def estimate_session_transitions(
     - LOW / FAILED: 1 つ飛ばした照合が HIGH なら、その結果だけを残す。
       飛ばした index は warnings に WARNING_SKIPPED_PREFIX 付きで記録する。
     - 復旧できない FAILED: 結果を残し、次のフレームを新しい anchor にする。
+
+    撮影の再開（resume イベント）と手動指定は扱わない。それらを含む統合は assembler が行う。
     """
     config = config if config is not None else StitchConfig()
     cache: dict[int, FrameFeatures] = {}
