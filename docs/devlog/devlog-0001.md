@@ -1357,3 +1357,50 @@
 
 - 保持した index を使う前の、`capture.jsonl` の長さと更新時刻の確認を省く提案は採用しない。省ける処理はごくわずかと見込まれ、想定外の変更を検知する安全策を優先する。理由は PR に返信済み。
 - `G0` で書き込み時間を測り、問題があれば見直す。
+
+## user-20261225-c6w2jr
+
+- 日時：2026-12-25 20:25 +09:00
+- 担当：ユーザー（承認）、試作・検証・記録：Claude Code / Opus 5.6
+- テーマ：`G1` Chaquopy 最小試作（端末と PC の出力一致）
+- 作業識別子：v2-on-device, issue-16, g1
+- 確認した統合先のコミット：`e666d4a`（作業ブランチ `feat/v2-g1-chaquopy`）
+- 前提・参照：[user-20261225-m8t1hb](#user-20261225-m8t1hb)、[android/stitchprobe/README.md](../../android/stitchprobe/README.md)
+- 引継ぎ：`G1` 合格。次は `G2`（速度・発熱・メモリ）で、速度が最大の懸念。
+
+### [FACT] 試作の構成
+
+- 撮影アプリに影響しないよう、別アプリ `android/stitchprobe` として作成。外部依存の追加はこのモジュールだけに限る。`stitcher/` のソースは変更せずに参照する。
+- Chaquopy 17.2.0 / Python 3.13 / NumPy 1.26.2 / Pillow 11.0.0。Issue の事前確認は 3.12 だったが、Chaquopy が 16KB ページ対応に 3.13 以降を勧めているため 3.13 にした。
+- ビルド用 Python は、公式 NuGet 配布版 3.13.17 を `%LOCALAPPDATA%\line-chat-archiver-tools` に展開し、`android/local.properties` で指定（インストールはしていない）。
+
+### [FACT] 検証結果（Pixel 7 / Android 17、合成データのみ）
+
+- Pillow は WebP 非対応だった。`BitmapFactory` で読む部品を Pillow に登録し、`stitcher` を変更せずに解決。
+- 20 枚の合成セッション 3 種（小寸法・動くスタンプ・重複・再開の戻りを含むもの、実寸、実寸で動くスタンプを含むもの）で、`report.json`（生成日時を除く）が完全一致、PDF はバイト単位で一致。小寸法を Display P3 プロファイル付き WebP にした場合も PDF が一致。
+- 比較した PC 側は Python 3.14 / NumPy 2.5.5 / Pillow 13.0.0。
+- 所要時間（20 枚）：端末は小寸法 1.1 秒、実寸 16.8 秒と 20.2 秒（約 0.84 / 1.01 秒/枚）。PC は実寸 14.1 秒と 16.0 秒（3 本同時実行）。
+- 試作 APK は約 37MB、撮影アプリは約 2.8MB（いずれも debug）。
+- `:app` は JUnit `tests=101, failures=0, errors=0, skipped=0`、`assembleDebug` 成功。
+
+### [OPEN] G2 へ持ち越す点
+
+- 速度：Pixel 7 では `G2` の目安（平均 0.6 秒/枚以下）を超えている。目安の対象は Pixel 10 Pro。合成データは PC でも実データの記録（約 0.36 秒/枚）より遅いため、実データに近い条件で測り直す。
+- 16KB ページ：ネイティブライブラリ 96 個のうち `libfreetype.so` だけが 4KB 整列。16KB ページの端末では、文字を描く処理（`draft.pdf` の区切り帯など）が失敗する可能性がある。
+- 端末上の NumPy 1.26.2 で、行列積の `RuntimeWarning: invalid value` が出る。結果は PC と一致しており、原因は未調査。
+- 端末に検証用アプリ「Stitch Probe」が残っている（`G2` で使う）。
+
+## user-20261225-v9d4ke
+
+- 日時：2026-12-25 20:32 +09:00
+- 担当：ユーザー（承認）、レビュー判断・記録：Claude Code / Opus 5.6、修正：Claude Code / Sonnet 5.6（`w6:p4`）
+- テーマ：PR #18（`G1` 試作）のレビュー指摘への対応
+- 作業識別子：v2-on-device, issue-16, g1, pr-18
+- 確認した統合先のコミット：`e666d4a`（作業ブランチ `feat/v2-g1-chaquopy`）
+- 前提・参照：[user-20261225-c6w2jr](#user-20261225-c6w2jr)、PR [#18](https://github.com/otaskannoy/line-chat-archiver/pull/18)
+- 引継ぎ：`G2` の計測を別ブランチ `feat/v2-g2-performance` で続ける。
+
+### [FACT] 対応内容
+
+- 採用：画面の回転で `ProbeActivity` が作り直され、結果が表示されなくなる問題を、`android:configChanges` の指定で防いだ。
+- 不採用：WebP のヘッダだけを先に読む変更。`stitcher` は 1 枚ずつ読み、圧縮データは既にメモリ上にあるため効果が小さい。色プロファイル付きの画像では、先頭 1,024 バイトだけでは大きさを読めない可能性もある（未検証）。
