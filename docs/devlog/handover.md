@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-25
-- 反映済み位置：[user-20261225-s2h8zn（PR #21 マージと引継ぎの整備）](devlog-0001.md#user-20261225-s2h8zn)
+- 反映済み位置：[user-20261225-v9e6rk（PR #22 のレビュー対応）](devlog-0001.md#user-20261225-v9e6rk)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
@@ -14,6 +14,8 @@
 - `v2-on-device`（Issue #16）: `G0`・`G1`・`G3` 合格、`G2` は速度の目安を見直して受け入れ。アプリ内での PDF 作成は PR #20 `6c729ba`、撮影時間の上限変更は PR #21 `abff787` でマージ済み。**`G4`（夜間の長時間運用）の途中で、一晩の撮影結果待ち**。`G5`〜`G8` は未着手。再開手順は下の「次の担当へ」を参照。
 
 ## 次の担当へ（v2-on-device）
+
+検証ゲート `G0`〜`G8` の条件と設計方針の正本は [Issue #16](https://github.com/otaskannoy/line-chat-archiver/issues/16)。以下は 2026-12-25 時点の状況。
 
 ### 想定する使い方（ユーザー提示、最優先の前提）
 
@@ -46,7 +48,7 @@
 
 - Android のビルドには Python 3.13 が必要。この PC では `android/local.properties`（Git 対象外）の `chaquopy.buildPython` に設定済み。別の PC では `android/README.md` を参照。
 - WSL から `git.exe`・`adb.exe`・`cmd.exe` を呼ぶときは `</dev/null` を付ける（標準入力を読み取ってしまうため）。コミットメッセージはファイルに書き、`git.exe commit -F - < ファイル` で渡す。
-- テスト：`android/` で `cmd.exe /c "gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon"`（110 件）。`stitcher/` は `PYTHONPATH=src ../.venv/bin/python -m pytest`（568 件。全体では数分かかるため、ファイル別に並列実行すると速い）。
+- テスト：`android/` で `cmd.exe /c "gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon"`（2026-12-25 時点で 110 件）。`stitcher/` は `PYTHONPATH=src ../.venv/bin/python -m pytest`（同 568 件。全体では数分かかるため、ファイル別に並列実行すると速い）。
 - 実機の更新は `adb.exe install -r`。署名が合わず失敗しても、撮影データが消えるためアンインストールしない。
 - 撮影の診断は `adb.exe logcat -s LcaDiag`（数値と状態のみ）。端末のログは古いものから消えるため、一晩分は残らない場合がある。停止理由は `capture.jsonl` の最後の `pause` 行にも残る。
 - `adb` で外部領域に作ったフォルダはアプリから読めない。`run-as` からは外部領域を読めない。合成セッションを撮影アプリへ入れる方法は未整備。
