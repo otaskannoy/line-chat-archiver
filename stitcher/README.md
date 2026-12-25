@@ -57,7 +57,7 @@ Android 側（`android/`）が保存した撮影セッションを読み込み�
 | `adjustments.py` | `adjustments.json` 読込と厳格バリデータ |
 | `session_loader.py` | フォルダ／単一 ZIP／分割 ZIP のホワイトリスト読込とメタデータ解析 |
 | `synthetic.py` | 固定 seed の合成ダミーセッション生成器（テスト用） |
-| `overlap.py` | 重なり推定、`dy ≈ 0` 重複破棄、`i↔i+2` 復旧 |
+| `overlap.py` | 重なり推定、`dy ≈ 0` 重複破棄、`i↔i+2` 復旧、撮影再開をまたぐ照合 |
 | `assembler.py` | `baseRoi` 統一切り出し（重なり中央切り替え）、手動指定統合、診断レポート・継ぎ目プレビュー生成 |
 | `pdf_writer.py` | スマート改ページ判定、縦可変長ページの順次レンダリング PDF 書き出し、分割画像出力 |
 | `cli.py` | CLI 引数解析・実行・終了コード変換 |

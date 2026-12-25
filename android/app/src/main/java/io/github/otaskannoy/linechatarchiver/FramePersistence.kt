@@ -95,6 +95,20 @@ object FramePersistence {
     // 撮影スレッドのフレーム行と停止操作のイベント行が混ざらないよう、追記を直列化する。
     private val captureLock = Any()
 
+    /** 最後にフレームを書いたセッションの記録済み index。`captureLock` 内でのみ使う。 */
+    private class RecordedFrames(
+        val path: String,
+        val length: Long,
+        val lastModified: Long,
+        val indexes: MutableSet<Int>,
+    )
+
+    private var recordedFrames: RecordedFrames? = null
+
+    /** `capture.jsonl` を全読み込みした回数（テスト用）。 */
+    internal var captureLogReadCount = 0
+        private set
+
     fun computeCrc32Hex(data: ByteArray): String {
         val crc = CRC32()
         crc.update(data)
@@ -174,11 +188,19 @@ object FramePersistence {
             .put("cropRect", rectToJson(cropRect))
         // 重複 index 検査・画像保存・JSONL 追記を 1 回のロック内で直列化し、二重読込を避ける。
         synchronized(captureLock) {
-            check(index !in readCaptureLog(sessionDir).frameIndexes) {
+            val captureFile = File(sessionDir, CAPTURE_FILE)
+            val indexes = frameIndexesUnlocked(sessionDir, captureFile)
+            check(index !in indexes) {
                 "Frame $index is already recorded"
             }
+            // 途中で例外が出たら次回は読み直すよう、成功するまで破棄しておく。
+            recordedFrames = null
             writeAtomically(imageFile, encodedBytes)
             appendLineUnlocked(sessionDir, row)
+            indexes.add(index)
+            recordedFrames = RecordedFrames(
+                captureFile.absolutePath, captureFile.length(), captureFile.lastModified(), indexes,
+            )
         }
         return crc32
     }
@@ -222,6 +244,7 @@ object FramePersistence {
     fun recoverForResume(sessionDir: File): RecoveryInfo {
         check(File(sessionDir, SESSION_FILE).isFile) { "$SESSION_FILE not found" }
         val log = synchronized(captureLock) {
+            recordedFrames = null
             readCaptureLog(sessionDir).also { log ->
                 check(log.corruptLineNumber == null) {
                     "$CAPTURE_FILE is corrupt at line ${log.corruptLineNumber}"
@@ -334,7 +357,24 @@ object FramePersistence {
 
     private class RawLine(val number: Int, val start: Int, val bytes: ByteArray)
 
+    /**
+     * 記録済みの index。前回書いた直後から長さと更新時刻が変わっていなければ、読み直さない。
+     * `captureLock` 内で呼ぶこと。
+     */
+    private fun frameIndexesUnlocked(sessionDir: File, captureFile: File): MutableSet<Int> {
+        val recorded = recordedFrames
+        if (recorded != null &&
+            recorded.path == captureFile.absolutePath &&
+            recorded.length == captureFile.length() &&
+            recorded.lastModified == captureFile.lastModified()
+        ) {
+            return recorded.indexes
+        }
+        return HashSet(readCaptureLog(sessionDir).frameIndexes)
+    }
+
     private fun readCaptureLog(sessionDir: File): CaptureLog = synchronized(captureLock) {
+        captureLogReadCount++
         val file = File(sessionDir, CAPTURE_FILE)
         // session.json の作成直後に停止した場合、ファイル自体がないことがある。
         val data = if (file.exists()) file.readBytes() else ByteArray(0)
@@ -430,6 +470,7 @@ object FramePersistence {
 
     private fun appendLine(sessionDir: File, row: JSONObject) {
         synchronized(captureLock) {
+            recordedFrames = null
             appendLineUnlocked(sessionDir, row)
         }
     }

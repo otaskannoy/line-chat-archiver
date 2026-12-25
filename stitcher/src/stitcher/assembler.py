@@ -29,10 +29,12 @@ from stitcher.models import (
 from stitcher.overlap import (
     WARNING_DUPLICATE,
     WARNING_RECOVERED,
+    WARNING_RESUME_REWIND,
     WARNING_SKIPPED_PREFIX,
     FrameFeatures,
     OverlapThresholds,
     estimate_features_overlap,
+    estimate_resume_overlap,
     extract_features,
 )
 
@@ -238,6 +240,12 @@ def _stitch(
     indices = [f.index for f in usable]
     positions = {index: position for position, index in enumerate(indices)}
     overrides_by_from = {o.from_index: o for o in session.adjustments}
+    # 再開直前の最終フレーム。画像が欠損していても、その前後のペアを再開の境界とみなす
+    resumed_after = sorted(
+        e.last_frame_index
+        for e in session.events
+        if e.event == "resume" and e.last_frame_index is not None
+    )
     cache: dict[int, FrameFeatures] = {}
 
     def features(frame: FrameRecord) -> FrameFeatures:
@@ -259,6 +267,71 @@ def _stitch(
             config=config,
             thresholds=thresholds,
         )
+
+    def crosses_resume(previous_index: int, index: int) -> bool:
+        """previous_index から index までの間に、撮影の再開があるか。"""
+        return bisect_left(resumed_after, previous_index) < bisect_left(resumed_after, index)
+
+    def match_resumed(a: FrameRecord, b: FrameRecord) -> TransitionResult:
+        return estimate_resume_overlap(
+            features(a),
+            features(b),
+            from_index=a.index,
+            to_index=b.index,
+            config=config,
+            thresholds=thresholds,
+        )
+
+    def recover_resume(base: FrameRecord, first: int) -> tuple[int, TransitionResult] | None:
+        """再開時に画面が base より上へ戻っていた場合に、戻った分を飛ばしてつなぐ。
+
+        base より下へ初めて出たフレームまで位置を追い、そこへ base から直接つなぐ。
+        (つないだフレームの位置, 結果) を返す。戻っていないか、確実につながらなければ None。
+        途中のフレームは base までに撮影済みの範囲なので出力に使わない。
+        """
+        tolerance = config.duplicate_dy_tolerance_px
+        opening = match_resumed(base, usable[first])
+        # 下への大きな移動は、別経路の照合で確かめられず誤結合を防げないため、ここでは採用しない
+        if opening.confidence != "HIGH" or opening.dy is None or opening.dy >= 0:
+            return None
+
+        offset = opening.dy  # base から見た usable[current] の位置
+        current, last_same = first, usable[first].index
+        for position in range(first + 1, len(usable)):
+            if indices[position - 1] in overrides_by_from:
+                return None  # 手動指定の起点になるフレームは飛ばさない
+            for index in cache.keys() - {base.index, indices[current], indices[position]}:
+                del cache[index]
+            frame = usable[position]
+            step = match(usable[current], frame, last_same)
+            if step.confidence != "HIGH" and crosses_resume(last_same, frame.index):
+                step = match_resumed(usable[current], frame)
+                if step.confidence != "HIGH":
+                    return None
+            if step.dy is None:
+                return None
+            last_same = frame.index
+            if WARNING_DUPLICATE in step.warnings:
+                continue
+            offset += step.dy
+            current = position
+            if offset <= tolerance:
+                continue
+            # 途中の推定がどこかで誤っていれば、直接照合した位置と合わなくなる
+            direct = match_resumed(base, frame)
+            if (
+                direct.confidence != "HIGH"
+                or direct.dy is None
+                or direct.dy <= 0
+                or abs(direct.dy - offset) > tolerance
+            ):
+                return None
+            skipped = (f"{WARNING_SKIPPED_PREFIX}{index}" for index in indices[first:position])
+            return position, replace(
+                direct,
+                warnings=(*direct.warnings, WARNING_RECOVERED, WARNING_RESUME_REWIND, *skipped),
+            )
+        return None  # base より下へ出ないまま終わり、位置を確かめられない
 
     state = _Stitching(
         segments=[([FramePlacement(indices[0], 0, 0, height)], None)], transitions=[]
@@ -327,7 +400,13 @@ def _stitch(
             del cache[index]
         target = position
         result = match(anchor, usable[target], last_same_index)
-        if (
+        recovered = None
+        if result.confidence != "HIGH" and crosses_resume(last_same_index, indices[position]):
+            recovered = recover_resume(anchor, position)
+        if recovered is not None:
+            target, result = recovered
+            state.skipped_frames += target - position
+        elif (
             result.confidence != "HIGH"
             and position + 1 < len(usable)
             # 手動指定の起点になるフレームは飛ばさない
