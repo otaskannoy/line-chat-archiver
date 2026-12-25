@@ -87,6 +87,14 @@ data class StitchStatus(
 
         fun file(filesDir: File) = File(filesDir, "stitch_status.json")
 
+        /** 最後に完成した PDF。後の作成が中止・失敗しても開けるよう、[file] とは別に残す。 */
+        fun lastPdfFile(filesDir: File) = File(filesDir, "stitch_last_pdf.json")
+
+        fun save(filesDir: File, status: StitchStatus) {
+            if (status.state == StitchState.DONE) write(lastPdfFile(filesDir), status)
+            write(file(filesDir), status)
+        }
+
         fun pdfFileName(sessionId: String, failedSeams: Int): String =
             if (failedSeams == 0) "$sessionId.pdf" else "${sessionId}_未結合あり.pdf"
     }

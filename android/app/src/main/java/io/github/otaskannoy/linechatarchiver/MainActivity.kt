@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private lateinit var sessionList: LinearLayout
     private lateinit var stitchStatusView: TextView
     private lateinit var stitchCancelButton: Button
+    private lateinit var lastPdfView: TextView
     private lateinit var stitchOpenButton: Button
     private lateinit var stitchShareButton: Button
 
@@ -177,6 +178,7 @@ class MainActivity : Activity() {
         stitchCancelButton = column.addButton(R.string.stitch_cancel) {
             if (StitchService.isRunning(this)) startService(StitchService.cancelIntent(this))
         }
+        lastPdfView = column.addText()
         stitchOpenButton = column.addButton(R.string.stitch_open) {
             stitchedPdf?.let { openPdf(StitchService.openIntent(it)) }
         }
@@ -422,7 +424,7 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
         }
-        // 前回の結果を、今回の結果と取り違えないように消す
+        // 前回の表示を、今回の結果と取り違えないように消す（最後に作った PDF の記録は残る）
         StitchStatus.file(filesDir).delete()
         try {
             StitchService.start(this, sessionDir)
@@ -437,7 +439,8 @@ class MainActivity : Activity() {
         // 終了直後に古い状態を読まないよう、動作中かどうかを先に調べる
         stitching = StitchService.isRunning(this)
         val status = StitchStatus.read(StitchStatus.file(filesDir))
-        stitchedPdf = status?.pdfUri?.takeIf { !stitching }?.let(Uri::parse)
+        val lastPdf = StitchStatus.read(StitchStatus.lastPdfFile(filesDir))
+        stitchedPdf = lastPdf?.pdfUri?.let(Uri::parse)
         stitchStatusView.setTextIfChanged(
             when {
                 !StitchService.isSupported -> getString(R.string.stitch_unsupported)
@@ -449,6 +452,8 @@ class MainActivity : Activity() {
         )
         stitchCancelButton.visibility = if (stitching) View.VISIBLE else View.GONE
         val resultVisibility = if (stitchedPdf != null) View.VISIBLE else View.GONE
+        lastPdfView.setTextIfChanged(getString(R.string.stitch_last_pdf, lastPdf?.fileName.orEmpty()))
+        lastPdfView.visibility = resultVisibility
         stitchOpenButton.visibility = resultVisibility
         stitchShareButton.visibility = resultVisibility
     }

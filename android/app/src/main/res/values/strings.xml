@@ -99,6 +99,7 @@
     <string name="stitch_failed">PDF を作成できませんでした: %1$s</string>
     <string name="stitch_interrupted">PDF 作成が途中で終了しました。もう一度やり直してください。</string>
     <string name="stitch_unsupported">PDF 作成には Android 15 以降が必要です。</string>
+    <string name="stitch_last_pdf">最後に作った PDF: %1$s</string>
     <string name="stitch_open">PDF を開く</string>
     <string name="stitch_share">PDF を共有</string>
     <string name="stitch_open_failed">PDF を開けませんでした。ファイルが移動・削除されていないか確認してください。</string>

@@ -205,7 +205,7 @@ class StitchService : Service() {
 
     private fun saveStatus(status: StitchStatus) {
         try {
-            StitchStatus.write(StitchStatus.file(filesDir), status)
+            StitchStatus.save(filesDir, status)
         } catch (e: IOException) {
             Log.w(TAG, "Failed to save status")
         }

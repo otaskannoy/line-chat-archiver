@@ -26,6 +26,21 @@ class StitchStatusTest {
     }
 
     @Test
+    fun save_cancelledAfterDone_keepsLastPdf() {
+        val dir = Files.createTempDirectory("stitch").toFile()
+        try {
+            val done = StitchStatus(StitchState.DONE, pdfUri = "content://media/1", fileName = "a.pdf")
+            val cancelled = StitchStatus(StitchState.CANCELLED, message = "x")
+            StitchStatus.save(dir, done)
+            StitchStatus.save(dir, cancelled)
+            assertEquals(cancelled, StitchStatus.read(StitchStatus.file(dir)))
+            assertEquals(done, StitchStatus.read(StitchStatus.lastPdfFile(dir)))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun read_missingOrBrokenFile_returnsNull() {
         assertNull(StitchStatus.read(File("does-not-exist.json")))
         assertNull(StitchStatus.fromJson("{"))
