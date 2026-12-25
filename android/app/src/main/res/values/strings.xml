@@ -54,6 +54,9 @@
     <string name="section_settings">撮影設定</string>
     <string name="max_frames_label">最大フレーム数</string>
     <string name="max_frames_invalid">1 以上の整数を入力してください</string>
+    <string name="max_duration_label">連続撮影時間の上限（分）</string>
+    <string name="max_duration_invalid">1〜%1$d の整数を入力してください</string>
+    <string name="limits_guide">どちらかの上限に達すると一時停止します。1 時間で約 1,600 枚が目安です。夜通し撮影するときは、両方を増やしてください。変更は、次に撮影を開始・再開したときから反映されます。発熱や空き容量の不足では、設定に関係なく止まります。</string>
     <string name="save_settings">設定を保存</string>
     <string name="settings_saved">設定を保存しました</string>
     <string name="dim_screen_option">撮影中は画面輝度を最小化する（P0-3 RGB 変化ゼロ確認済み）</string>
