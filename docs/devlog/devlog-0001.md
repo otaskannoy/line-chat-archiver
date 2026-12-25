@@ -1337,3 +1337,23 @@
 ### [FACT] 根拠
 
 - 従来の規則は PR 更新時だけが対象だった。PR #15 では作成の約 1 分半後に自動レビューが付いたため、作成時の `/gemini review` は不要とし、180 秒後にレビューがない場合だけ投稿する。
+
+## user-20261225-m8t1hb
+
+- 日時：2026-12-25 20:16 +09:00
+- 担当：ユーザー（承認）、レビュー対応・マージ・記録：Claude Code / Opus 5.6
+- テーマ：PR #17（`G3` 再開境界の自動復旧、`writeFrame()` の O(N²) 解消）の `main` マージ
+- 作業識別子：v2-on-device, issue-16, g3, pr-17
+- 確認した統合先のコミット：`9ecfff0`（`main`、PR #17 マージ済み）
+- 前提・参照：[user-20261225-g3q8xz](#user-20261225-g3q8xz)、[user-20261225-k4w9fp](#user-20261225-k4w9fp)、PR [#17](https://github.com/otaskannoy/line-chat-archiver/pull/17)
+- 引継ぎ：次は `G0`（実機の撮影確認）と `G1/G2`（Chaquopy 最小試作）。
+
+### [FACT] マージとレビューの結果
+
+- PR [#17](https://github.com/otaskannoy/line-chat-archiver/pull/17) → Merge commit `9ecfff0`。マージ後の再テストは行っていない（`main` に他の変更はなく、内容は検証済みのブランチと同じ）。
+- `gemini-code-assist` のレビューは 2 回。指摘は `FramePersistence.kt` の実質 1 件（medium）で、`G3` への指摘はなし。
+
+### [DECISION] レビュー指摘の扱い
+
+- 保持した index を使う前の、`capture.jsonl` の長さと更新時刻の確認を省く提案は採用しない。省ける処理はごくわずかと見込まれ、想定外の変更を検知する安全策を優先する。理由は PR に返信済み。
+- `G0` で書き込み時間を測り、問題があれば見直す。
