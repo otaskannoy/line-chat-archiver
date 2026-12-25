@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-25
-- 反映済み位置：[user-20261225-g3q8xz（G3 再開境界の自動復旧）](devlog-0001.md#user-20261225-g3q8xz)
+- 反映済み位置：[user-20261225-p5c3vn（PR 作成時のレビュー確認ルール追加）](devlog-0001.md#user-20261225-p5c3vn)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
