@@ -6,8 +6,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -51,6 +53,21 @@ internal fun shouldPauseOnWindowPackage(
     !expected.isNullOrBlank() &&
         !isIgnoredWindowPackage(incoming, selfPackage, imePackage) &&
         incoming != expected
+
+/**
+ * ウィンドウのクラス名を診断用の固定値（`activity` / `dialog` / `popup` / `other`）に分類する。
+ * `className` は端末内の分類にのみ使い、ログやファイルへ記録しない。
+ */
+internal fun classifyWindowKind(className: String?): String {
+    val simpleName = className?.substringAfterLast('.')
+    return when {
+        simpleName.isNullOrBlank() -> "other"
+        simpleName.contains("dialog", ignoreCase = true) -> "dialog"
+        simpleName.contains("popup", ignoreCase = true) -> "popup"
+        simpleName.contains("activity", ignoreCase = true) -> "activity"
+        else -> "other"
+    }
+}
 
 /**
  * 撮影とジェスチャ送出を担うサービス。
@@ -155,7 +172,7 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // パッケージ名以外のイベント内容は使用しない（本文テキストを読まない・記録しない）。
+        // パッケージ名・クラス名は端末内の判定と固定分類にのみ使う。本文テキストや識別子は取得・記録しない。
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val incoming = event.packageName?.toString()
         val imePackage = currentImePackage()
@@ -166,9 +183,42 @@ class CaptureAccessibilityService : AccessibilityService() {
         if (expectedTargetPackage == null) {
             expectedTargetPackage = incoming
         } else if (shouldPauseOnWindowPackage(expectedTargetPackage, incoming, packageName, imePackage)) {
+            // 画像保存の遮断を最優先で立て、停止要求の後に診断ログを 1 行だけ残す
+            val firstSwitch = !appSwitchedAway
             // 手動停止などの処理中でも、届いた画像は破棄する
             appSwitchedAway = true
+            val elapsedSec = run?.let { (SystemClock.elapsedRealtime() - it.startedAtMs) / 1000L }
+            val frames = activeFrameCount
             requestPause("other", "app_switched")
+            if (firstSwitch) {
+                CaptureDiagnostics.appSwitched(
+                    isFullScreen = event.isFullScreen,
+                    kind = classifyWindowKind(event.className?.toString()),
+                    isHome = isDefaultHomePackage(incoming),
+                    elapsedSec = elapsedSec,
+                    frameCount = frames,
+                )
+            }
+        }
+    }
+
+    /** [pkg] が既定のホームアプリかどうか。判定できなければ `null`。パッケージ名は記録しない。 */
+    private fun isDefaultHomePackage(pkg: String?): Boolean? {
+        if (pkg.isNullOrBlank()) return null
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.resolveActivity(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+            resolved?.activityInfo?.packageName?.takeUnless { it == "android" }?.let { it == pkg }
+        } catch (e: RuntimeException) {
+            null
         }
     }
 

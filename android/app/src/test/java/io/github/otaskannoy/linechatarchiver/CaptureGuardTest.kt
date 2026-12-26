@@ -1,5 +1,6 @@
 package io.github.otaskannoy.linechatarchiver
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,5 +65,23 @@ class CaptureGuardTest {
         assertTrue(pauses(target, other))
         assertTrue(pauses(target, ime, imePackage = null))
         assertTrue(pauses(target, ime, imePackage = "com.example.otherime"))
+    }
+
+    @Test
+    fun windowKind_classifiesBySimpleName() {
+        assertEquals("activity", classifyWindowKind("com.example.MainActivity"))
+        assertEquals("dialog", classifyWindowKind("android.app.Dialog"))
+        assertEquals("dialog", classifyWindowKind("android.app.AlertDialog"))
+        assertEquals("dialog", classifyWindowKind("com.example.DialogActivity"))
+        assertEquals("popup", classifyWindowKind("android.widget.PopupWindow"))
+        assertEquals("other", classifyWindowKind("android.widget.FrameLayout"))
+        assertEquals("other", classifyWindowKind("com.example.dialog.Sheet"))
+    }
+
+    @Test
+    fun windowKind_nullOrBlank_isOther() {
+        assertEquals("other", classifyWindowKind(null))
+        assertEquals("other", classifyWindowKind(""))
+        assertEquals("other", classifyWindowKind("   "))
     }
 }

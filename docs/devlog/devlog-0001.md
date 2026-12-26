@@ -1984,3 +1984,151 @@
 | 「未マージの PR はない」に時点を添える | 採用 | 後から読むと誤解しうる |
 | テスト件数に時点を添える | 採用 | 件数は増えるため、古い数字を正と誤認させない |
 | Issue #16 へのリンクを冒頭に置く | 採用 | `G4` などの条件の正本をたどれるようにする |
+
+## user-20261226-d3m9kx
+
+- 日時：2026-12-26 08:42 +09:00
+- 担当：ユーザー（実機操作・調査報告・修正承認）、調査・計画：Antigravity / Gemini Neon、実装・検証・記録：Antigravity（実行モデル名不明）
+- テーマ：Issue #23 の原因特定（`dimScreen` 明るすぎ・停止理由 `other` の詳細不可視・`app_switched` 誤検知懸念）と修正実装
+- 作業識別子：v2-on-device, issue-16, issue-23, g4
+- 確認した統合先のコミット：`dcb1c62`（`main`、PR #22 マージ済み。作業ブランチ `fix/issue-23-dim-and-pause-detail`）
+- 前提・参照：[Issue #23](https://github.com/otaskannoy/line-chat-archiver/issues/23)、[引継ぎサマリ](handover.md)
+- 引継ぎ：PR を作成して自動レビューを確認し、承認を得て `main` へマージする。その後、夜間撮影を再試行して Issue #23 の完了と `G4` を確認する。
+
+### [FACT] 実機調査で判明した原因（Pixel 10 Pro、数値・状態のみ）
+
+- **昨夜の 56 枚セッションの停止理由**：`capture.jsonl` を確認したところ、画面消灯（`screen_off`）ではなく **2 回とも `pause` / `reason="other"` / `detail="app_switched"`** で停止していた。
+  - 1 回目：開始から 88 秒後（40 枚）。端末の画面消灯設定は 60 秒（`screen_off_timeout=60000`）であり、**`FLAG_KEEP_SCREEN_ON` は有効に働いていた**。ユーザーは「明るすぎてスマホを移動させたときに止まったので再開した」と報告。
+  - 2 回目：再開から 35 秒後（56 枚）。ユーザーは停止のきっかけを認識していない。停止してオーバーレイが外れた後に通常の画面ロックがかかったとみられる。
+  - アプリのセッション一覧が `lastReason` のみ表示し `detail` を表示していなかったため、画面上は `other` のみで画面ロック停止に見えていた。
+- **画面の明るさ（`dimScreen`）**：`dumpsys display` の `BrightnessEvent` 実測で、1×1 透明ウィンドウの輝度上書き自体は Pixel 10 Pro でも効いていたが、`0.01f` が明るすぎた。
+  - 現行 `0.01f`：`brt=0.01 (21.1%), nits=23.29, reason=override(...)`（`brtRange=[0.00038, 0.65]`）。
+  - 端末の最小輝度（スライダー 0.0%）：`brt=0.00045 (0.0%), nits=2.00`。
+  - すなわち `0.01f` は最小輝度の **約 11 倍** にあたり、暗い寝室で自動輝度が下がっている状態からアプリ側が 23.3 nit へ引き上げていた。
+- **その他端末設定の確認値**：`screensaver_enabled=1`、`screensaver_activate_on_sleep=1`、`screensaver_activate_on_dock=0`、`stay_on_while_plugged_in=0`。
+
+### [FACT] 修正内容と検証
+
+- `OverlayController.kt`：`DIM_BRIGHTNESS` を `0.01f` → `0.0001f`（`internal const val`）へ変更。
+- `Phase0ProbeController.kt`：`MIN_BRIGHTNESS` を `0.0001f` に揃え、`P0-3` で新値を再検証可能にした。
+- `docs/architecture.md`：輝度最小化の記述を `0.0001f` と実測経緯に更新。
+- `FramePersistence.kt`：`SessionSummary` / `CaptureLog` に `lastDetail: String? = null` を追加し、`event` 行の `detail` 型検証（文字列・`null`・欠落のみ許容）と保持を実装。
+- `MainActivity.kt`：`formatSessionReason()` を追加し、セッション一覧の理由欄に `other (app_switched)` の形式で `detail` を併記。
+- `CaptureAccessibilityService.kt` / `CaptureDiagnostics.kt`：非全画面の `Toast` ウィンドウ（`android.widget.Toast` / `android.widget.Toast$TN`）のみを除外する `isTransientToastEvent()` を追加。`app_switched` 発生時に非識別ログ（`isFullScreen` とフレーム数のみ、アプリ名・クラス名なし）を `LcaDiag` へ記録。
+- ユニットテスト追加（計 +5 件）：`OverlayControllerTest`、`FramePersistenceTest`（`lastDetail` 読込・不正型拒否）、`CaptureGuardTest`（`isTransientToastEvent`）、`CaptureDiagnosticsTest`（`formatAppSwitched`）、`SessionReasonFormatTest`（新規）。
+- ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 46s`、JUnit `tests=115, failures=0, errors=0, skipped=0`（110 → 115）。
+- 実機確認（Pixel 10 Pro）：
+  - `adb.exe install -r` で上書き導入成功（`Success`）。
+  - `P0-3`（`minBrightness=0.0001`・`260,280 px`）：`controlMaxChannelDiff=0`、`dimMaxChannelDiff=0`（RGB 変化完全ゼロ）。
+  - `dumpsys display` の `BrightnessEvent`：`brt=4.4858517E-4 (0.0%), nits=2.00, unclampedBrt=1.0E-4, reason=override(...)`（修正前 `23.29 nit / 21.1%` から約 1/11.6 へ低下）。終了後は自動輝度へ正常復帰。
+  - ユーザー承認のうえコミット・push・PR 作成を実施。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `DIM_BRIGHTNESS` を `0.0001f` に下げる | 採用 | Pixel 10 Pro の最小輝度下限（`0.0%` / 約 2.0 nit）へ安全にクランプさせ、明るさを約 1/11 に抑えるため |
+| `DIM_BRIGHTNESS` を `0.0f`（`BRIGHTNESS_OVERRIDE_OFF`）にする | 不採用 | 端末によってバックライト完全消灯や復帰不能となる不具合を避けるため |
+| 黒オーバーレイの暗幕を重ねる | 先送り | 撮影の瞬間に消す必要があり点滅（ストロボ）の懸念があるため、まず約 2.0 nit の実機評価を行う |
+| セッション一覧へ `detail` を併記する | 採用 | `other` だけでは `screen_off` / `app_switched` / `gesture_failed` 等を判別できないため |
+| 非全画面の `Toast` のみ除外する | 採用 | 放置中の無関係な Toast で `app_switched` 停止しないようにするため |
+| 非全画面ダイアログ全般を除外する | 不採用 | ダイアログや共有シートは撮影画像に写り込むため、従来どおり停止させる |
+| `app_switched` の非識別診断ログを追加する | 採用 | プライバシーを守りつつ（アプリ名・クラス名を出さず）、再発時の全画面有無と枚数を切り分けるため |
+
+## user-20261226-r7p4vn
+
+- 日時：2026-12-26 09:02 +09:00
+- 担当：ユーザー（修正承認・確認ルール指示・離席中の自律進行指示）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）、事前設計調査・テスト補強：Claude Code / Claude Sonnet 5.6（`w6:p3`）、診断ログ修正：Claude Code / Claude Sonnet 5.6（`w6:p4`）、自動レビュー：Gemini Code Assist
+- テーマ：PR #25 クロスレビュー指摘対応（Toast 除外削除・診断ログ強化・テスト/文書同期）、確認ルールの明文化、Issue #24 設計調査と方針確定
+- 作業識別子：v2-on-device, issue-16, issue-23, issue-24, pr-25, ops
+- 確認した統合先のコミット：`dcb1c62`（`main`、作業ブランチ `fix/issue-23-dim-and-pause-detail`、前コミット `f5b5a3e`）
+- 前提・参照：[PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)、[user-20261226-d3m9kx](#user-20261226-d3m9kx)、[Issue #24](https://github.com/otaskannoy/line-chat-archiver/issues/24)
+- 引継ぎ：PR #25 を push・本文更新し、`/gemini review` と `w6:p7` 再クロスレビューを実施する。`main` へのマージ・実機再導入はユーザー帰還後の承認待ち。Issue #24 は PR #25 の再レビュー修正後に別ブランチ（`feat/issue-24-session-delete`）で先行実装する。
+
+### [CORRECTION]
+
+- [user-20261226-d3m9kx](#user-20261226-d3m9kx) の「非全画面の `Toast` のみ除外する（採用）」は撤回する。AOSP 仕様上、標準 Toast は `TYPE_WINDOW_STATE_CHANGED` を送らずデッドコードだったため、2 回目の `app_switched` 停止原因は未特定とする。
+- 同セッションの引継ぎ欄の原文「PR を作成して…」は、`f5b5a3e` 時点で既に PR #25 作成済みのため、以降は「PR #25 作成済み」を正とする。
+
+### [FACT] レビュー結果（PR #25 `f5b5a3e`）
+
+- **Gemini Code Assist 自動レビュー**：指摘なし。
+- **独立クロスレビュー（`w6:p7` / Opus 5.6）**：条件付き可（Critical 0 / Major 1 / Medium 1 / Low 5）。
+  - `M-1`（Major）：AOSP 仕様上、標準 Toast は `TYPE_NOTIFICATION_STATE_CHANGED` のみを発火し `TYPE_WINDOW_STATE_CHANGED` を送らないため、`isTransientToastEvent` は実質デッドコード。**標準 Toast は原因候補から除外し、2 回目の `app_switched` 停止原因は未特定**へ訂正すべき（Android 17 公開ソースとメーカー独自実装は未確認）。
+  - `D-1`（Medium）：`fullScreen=false` だけではダイアログ・ポップアップ・オーバーレイを区別できない。
+  - `L-1`〜`L-5`（Low）：`android/README.md` プライバシー説明同期、`appSwitched` 重複出力抑止、`MIN_BRIGHTNESS` の定数参照統一と他機種未確認の明記、テスト補強（`detail` 欠落・`resume` でのリセット・最終行不正型・`reason=null` 時の表示）、`handover.md` の時点/PR リンク/おやすみモード未確認の追記。
+
+### [FACT] 修正内容と検証
+
+- `w6:p4`（Sonnet 5.6）担当：
+  - `CaptureAccessibilityService.kt`：`isTransientToastEvent` と呼び出しを削除。`classifyWindowKind`（`dialog` → `popup` → `activity` → `other`）と `isDefaultHomePackage`（ローカル比較のみ、パッケージ名非出力）を追加し、`if (!appSwitchedAway)` のときのみ診断ログを 1 行出力。
+  - `AndroidManifest.xml`：ホーム解決のため `<queries>` に `ACTION_MAIN` + `android.intent.category.HOME` を追加（権限追加なし）。
+  - `CaptureDiagnostics.kt`：`app_switched fullScreen=... kind=... home=... elapsedSec=... frames=...` 形式へ拡張。
+  - `Phase0ProbeController.kt`：`MIN_BRIGHTNESS = OverlayController.DIM_BRIGHTNESS` に参照統一。
+  - `android/README.md`：プライバシー注記を実装に同期。
+  - `CaptureGuardTest.kt` / `CaptureDiagnosticsTest.kt`：Toast テスト削除、`windowKind` 2 件追加、`formatAppSwitched` 更新。
+- `w6:p3`（Sonnet 5.6）担当：
+  - `FramePersistenceTest.kt`：3 件追加（`detail` 欠落・`pause→resume` でのクリア・最終行数値 `detail` の切り詰め復旧）。
+  - `SessionReasonFormatTest.kt`：`reason=null` かつ `detail` ありのアサーション追加。
+  - `docs/architecture.md`：「他機種での `0.0001f` の挙動は未確認」を追記。
+- 統括担当：
+  - `AGENTS.md`・`docs/devlog/handover.md` に「ユーザーへの確認方法（自己完結・1 項目 1 推奨案）」ルールを追記。
+  - ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 36s`、JUnit `tests=119, failures=0, errors=0, skipped=0`（115 → 119）。
+  - 全変更ファイル CRLF 維持を確認。
+
+### [FACT] Issue #24 事前設計調査と方針承認
+
+- `w6:p3`（Sonnet 5.6）による設計調査で、`stitch_work` は `filesDir/stitch_work/` 単一領域であること、`File.deleteRecursively()` はシンボリックリンクを辿るため使えないこと、「PDF を開いた」記録は未実装であることを確認。
+- ユーザー承認済みの 5 方針（実装は PR #25 の再レビュー修正後の別ブランチで行う）：
+  1. Downloads の完成 PDF は削除対象外（残る旨をダイアログ表示）。
+  2. 初版は新規記録を追加せず、現状で分かる事実（最後の PDF 一致・停止理由・枚数・容量）＋確認ダイアログ 1 回（3 段階警告は第 2 段階）。
+  3. 条件未達のセッションもボタン無効化せず、警告を強めて削除許可。
+  4. クラッシュ中断（`pause` 以外終了）のセッションも非稼働時は削除許可。
+  5. 一覧に出ない壊れたフォルダ（`session.json` 欠損/不正）は Issue #24 の範囲外。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `isTransientToastEvent` を削除し、2 回目停止原因を「未特定」へ訂正 | 採用 | 標準 Toast は `TYPE_WINDOW_STATE_CHANGED` を出さずデッドコードであり、残すと切り分けを誤るため |
+| `app_switched` に固定分類値（`kind` / `home` / `elapsedSec`）を追加し 1 行に制限 | 採用 | プライバシーを守りつつ次回の夜間再発時に原因を絞り込めるため |
+| `<queries>` に `android.intent.category.HOME` を追加 | 採用 | `Intent.CATEGORY_HOME` の実値文字列。API 30+ のパッケージ可視性のもとで既定ホーム判定を行うため（権限増加なし） |
+| `MIN_BRIGHTNESS` を `OverlayController.DIM_BRIGHTNESS` 参照に変更 | 採用 | 検証値と本番値のずれを防ぐため |
+| ユーザー確認を「自己完結・1 項目 1 推奨案」とするルールを `AGENTS.md` へ追記 | 採用 | ユーザー指示。参照任せを避けて判断しやすくするため |
+
+## user-20261226-n4v2kp
+
+- 日時：2026-12-26 09:12 +09:00
+- 担当：ユーザー（Qwen4 試験担当活用・コンテキスト圧縮注意の指示）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、再クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）、試験実行：OpenCode / Qwen4-35B-A3B（`w6:p8`）、自動レビュー：Gemini Code Assist
+- テーマ：PR #25 再クロスレビュー指摘（`N-1`〜`N-6`）対応と Qwen4 試験実行担当の初運用
+- 作業識別子：v2-on-device, issue-16, issue-23, pr-25, ops
+- 確認した統合先のコミット：`dcb1c62`（`main`、作業ブランチ `fix/issue-23-dim-and-pause-detail`、前コミット `0500034`）
+- 前提・参照：[PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)、[user-20261226-r7p4vn](#user-20261226-r7p4vn)
+- 引継ぎ：PR #25 へ push し `/gemini review` を投稿・180 秒後確認する（`main` マージ・実機再導入はユーザー承認待ち）。続けて別ブランチ `feat/issue-24-session-delete` で Issue #24 を並列実装・検証・独立レビュー・ローカルコミットまで進める。
+
+### [FACT] レビュー結果（PR #25 `0500034`）
+
+- **Gemini Code Assist 再レビュー**：指摘なし。
+- **Opus 5.6 再クロスレビュー（`w6:p7`）**：条件付き可（Critical 0 / Major 0 / Medium 2 [`N-1`, `N-2`] / Low 4 [`N-3`〜`N-6`]）。
+  - `N-1`：診断処理が `appSwitchedAway = true` より前に走り、保存遮断にわずかな隙間が広がっていた。
+  - `N-2`：既存セッションの引継ぎ欄を直接書き換えており、追記専用ルール（`docs/devlog/README.md`）に反していた。
+  - `N-3`：`kind=popup` は標準ポップアップではほぼ出ない（汎用レイアウトクラス名で `other` になる）。
+  - `N-4`：既定ホーム未設定時にシステムの選択画面 `android` が返り、`home=false` になり得る。
+  - `N-5`：停止処理中の切替では `app_switched` 行と `pause` 行が食い違う場合がある。
+  - `N-6`：Issue #24 の着手時期の記述揺れ、および誤字「離籍中」。
+
+### [FACT] 修正と Qwen4 試験実行結果
+
+- `CaptureAccessibilityService.kt`：`appSwitchedAway = true` と `requestPause` を診断ログ出力より先に移動（`N-1`）。`isDefaultHomePackage` で `android` を `null`（`unknown`）へ除外（`N-4`）。
+- `docs/devlog/devlog-0001.md`：`user-20261226-d3m9kx` の引継ぎ欄を原文へ復元し、`user-20261226-r7p4vn` へ `### [CORRECTION]` を追記・誤字と着手時期を統一（`N-2`・`N-6`）。
+- `docs/devlog/handover.md`：診断ログの読み方（`kind=other` の扱い、`pause` 行を正とすること）を追記（`N-3`・`N-5`）。
+- **`w6:p8`（OpenCode / Qwen4-35B-A3B）試験実行**：`../llm-knowledge-base` の知見（1 依頼 1 試験・書き写し禁止・原本照合）に従い、ビルド・ユニットテスト実行を依頼し 5 分 8 秒で完了。統括側で原本（`.exit=0`、`BUILD SUCCESSFUL in 37s`、JUnit `tests=119, failures=0, errors=0, skipped=0`、`git status` 変更 3 ファイルのみ）を直接照合して確認済み。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `appSwitchedAway = true` と `requestPause` を診断ログ出力より先に行う | 採用 | 診断の同期問い合わせが画像保存の遮断を遅らせないようにするため |
+| 既定ホーム解決結果が `android` のとき `null`（`unknown`）にする | 採用 | 既定ホーム未設定を `home=false` と誤認させないため |
+| `kind=popup` のコードは維持し、`handover.md` に読み方を添える | 採用 | 判別限界を文書化しておけば足り、追加の複雑さを避けられるため |
+| Qwen4（`w6:p8`）を試験実行・結果回収専用担当として採用 | 採用 | `../llm-knowledge-base` の知見どおり 1 依頼 1 試験・原本照合でコンテキスト圧縮と書き写し誤りを防げるため |

@@ -36,6 +36,14 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
+/** セッション一覧の停止理由表示を組み立てる。 */
+internal fun formatSessionReason(reason: String?, detail: String?, noneLabel: String): String =
+    when {
+        reason == null -> noneLabel
+        detail.isNullOrBlank() -> reason
+        else -> "$reason ($detail)"
+    }
+
 /** 初期設定の案内、撮影の操作、保存済みセッションの再開と ZIP 保存を行う画面。 */
 class MainActivity : Activity() {
 
@@ -420,7 +428,11 @@ class MainActivity : Activity() {
                     summary.createdAt,
                     summary.frameCount,
                     summary.lastEvent ?: getString(R.string.session_value_none),
-                    summary.lastReason ?: getString(R.string.session_value_none),
+                    formatSessionReason(
+                        summary.lastReason,
+                        summary.lastDetail,
+                        getString(R.string.session_value_none),
+                    ),
                 ),
             )
             val resume = sessionList.addButton(R.string.resume_session) { resumeCapture(summary.dir) }

@@ -313,7 +313,13 @@ class OverlayController(private val service: AccessibilityService) {
         private const val STOP_HEIGHT_DP = 40
         private const val STOP_MIN_HEIGHT_DP = 28
         private const val RESUME_BOTTOM_MARGIN_DP = 96
-        private const val DIM_BRIGHTNESS = 0.01f
+        /**
+         * 輝度最小化時に指定する値。
+         * `0.0f`（`BRIGHTNESS_OVERRIDE_OFF`）は端末によりバックライト完全消灯となる場合があるため避け、
+         * 極小正値 `0.0001f` を指定して端末の最小輝度下限（Pixel 10 Pro では `~0.0004` /
+         * スライダー 0.0% / 約 2 nit）へ安全にクランプさせる。
+         */
+        internal const val DIM_BRIGHTNESS = 0.0001f
         private const val STOP_COLOR = 0xFFC62828.toInt()
 
         /** ガイド線どうしの最小間隔（画面高さ比）。 */

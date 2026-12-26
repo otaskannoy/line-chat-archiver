@@ -55,6 +55,7 @@ data class SessionSummary(
     val lastReason: String?,
     val imageFormat: String,
     val isPaused: Boolean,
+    val lastDetail: String? = null,
 )
 
 /**
@@ -332,6 +333,7 @@ object FramePersistence {
             lastReason = log.lastReason,
             imageFormat = meta.imageFormat,
             isPaused = log.lastEvent == "pause",
+            lastDetail = log.lastDetail,
         )
     }
 
@@ -348,6 +350,7 @@ object FramePersistence {
         val frameIndexes: Set<Int>,
         val lastEvent: String?,
         val lastReason: String?,
+        val lastDetail: String?,
         /** 不完全な最終行の開始位置（バイト）。なければ `null`。 */
         val incompleteTailStart: Long?,
         /** 最終行以外で最初に見つかった不正な行の番号（1 始まり）。なければ `null`。 */
@@ -383,6 +386,7 @@ object FramePersistence {
         val frameIndexes = LinkedHashSet<Int>()
         var lastEvent: String? = null
         var lastReason: String? = null
+        var lastDetail: String? = null
         var incompleteTailStart: Long? = null
         var corruptLineNumber: Int? = null
         fun markCorrupt(position: Int, line: RawLine) {
@@ -411,13 +415,16 @@ object FramePersistence {
                 "event" -> {
                     val eventName = row.opt("event") as? String
                     val rawReason = row.opt("reason")
+                    val rawDetail = row.opt("detail")
                     val validReasonType = rawReason == null || rawReason === JSONObject.NULL || rawReason is String
-                    if (eventName !in VALID_EVENT_NAMES || !validReasonType) {
+                    val validDetailType = rawDetail == null || rawDetail === JSONObject.NULL || rawDetail is String
+                    if (eventName !in VALID_EVENT_NAMES || !validReasonType || !validDetailType) {
                         markCorrupt(position, line)
                         return@forEachIndexed
                     }
                     lastEvent = eventName
                     lastReason = rawReason as? String
+                    lastDetail = (rawDetail as? String)?.takeIf { it.isNotBlank() }
                 }
                 else -> {
                     markCorrupt(position, line)
@@ -429,6 +436,7 @@ object FramePersistence {
             frameIndexes = frameIndexes,
             lastEvent = lastEvent,
             lastReason = lastReason,
+            lastDetail = lastDetail,
             incompleteTailStart = incompleteTailStart,
             corruptLineNumber = corruptLineNumber,
             endsWithNewline = data.isEmpty() || data.last() == NEWLINE,
