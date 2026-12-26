@@ -1993,7 +1993,7 @@
 - 作業識別子：v2-on-device, issue-16, issue-23, g4
 - 確認した統合先のコミット：`dcb1c62`（`main`、PR #22 マージ済み。作業ブランチ `fix/issue-23-dim-and-pause-detail`）
 - 前提・参照：[Issue #23](https://github.com/otaskannoy/line-chat-archiver/issues/23)、[引継ぎサマリ](handover.md)
-- 引継ぎ：実機確認・PR #25 作成済み。クロスレビュー対応の記録は [user-20261226-r7p4vn](#user-20261226-r7p4vn) を参照。
+- 引継ぎ：PR を作成して自動レビューを確認し、承認を得て `main` へマージする。その後、夜間撮影を再試行して Issue #23 の完了と `G4` を確認する。
 
 ### [FACT] 実機調査で判明した原因（Pixel 10 Pro、数値・状態のみ）
 
@@ -2038,12 +2038,17 @@
 ## user-20261226-r7p4vn
 
 - 日時：2026-12-26 09:02 +09:00
-- 担当：ユーザー（修正承認・確認ルール指示・離籍中の自律進行指示）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）、事前設計調査・テスト補強：Claude Code / Claude Sonnet 5.6（`w6:p3`）、診断ログ修正：Claude Code / Claude Sonnet 5.6（`w6:p4`）、自動レビュー：Gemini Code Assist
+- 担当：ユーザー（修正承認・確認ルール指示・離席中の自律進行指示）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）、事前設計調査・テスト補強：Claude Code / Claude Sonnet 5.6（`w6:p3`）、診断ログ修正：Claude Code / Claude Sonnet 5.6（`w6:p4`）、自動レビュー：Gemini Code Assist
 - テーマ：PR #25 クロスレビュー指摘対応（Toast 除外削除・診断ログ強化・テスト/文書同期）、確認ルールの明文化、Issue #24 設計調査と方針確定
 - 作業識別子：v2-on-device, issue-16, issue-23, issue-24, pr-25, ops
 - 確認した統合先のコミット：`dcb1c62`（`main`、作業ブランチ `fix/issue-23-dim-and-pause-detail`、前コミット `f5b5a3e`）
 - 前提・参照：[PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)、[user-20261226-d3m9kx](#user-20261226-d3m9kx)、[Issue #24](https://github.com/otaskannoy/line-chat-archiver/issues/24)
-- 引継ぎ：PR #25 を push・本文更新し、`/gemini review` と `w6:p7` 再クロスレビューを実施する。`main` へのマージ・実機再導入はユーザー帰還後の承認待ち。並行して承認済み方針で Issue #24 を別ブランチ（`feat/issue-24-session-delete`）に先行実装する。
+- 引継ぎ：PR #25 を push・本文更新し、`/gemini review` と `w6:p7` 再クロスレビューを実施する。`main` へのマージ・実機再導入はユーザー帰還後の承認待ち。Issue #24 は PR #25 の再レビュー修正後に別ブランチ（`feat/issue-24-session-delete`）で先行実装する。
+
+### [CORRECTION]
+
+- [user-20261226-d3m9kx](#user-20261226-d3m9kx) の「非全画面の `Toast` のみ除外する（採用）」は撤回する。AOSP 仕様上、標準 Toast は `TYPE_WINDOW_STATE_CHANGED` を送らずデッドコードだったため、2 回目の `app_switched` 停止原因は未特定とする。
+- 同セッションの引継ぎ欄の原文「PR を作成して…」は、`f5b5a3e` 時点で既に PR #25 作成済みのため、以降は「PR #25 作成済み」を正とする。
 
 ### [FACT] レビュー結果（PR #25 `f5b5a3e`）
 
@@ -2074,7 +2079,7 @@
 ### [FACT] Issue #24 事前設計調査と方針承認
 
 - `w6:p3`（Sonnet 5.6）による設計調査で、`stitch_work` は `filesDir/stitch_work/` 単一領域であること、`File.deleteRecursively()` はシンボリックリンクを辿るため使えないこと、「PDF を開いた」記録は未実装であることを確認。
-- ユーザー承認済みの 5 方針（実装は PR #25 完了後の別ブランチで行う）：
+- ユーザー承認済みの 5 方針（実装は PR #25 の再レビュー修正後の別ブランチで行う）：
   1. Downloads の完成 PDF は削除対象外（残る旨をダイアログ表示）。
   2. 初版は新規記録を追加せず、現状で分かる事実（最後の PDF 一致・停止理由・枚数・容量）＋確認ダイアログ 1 回（3 段階警告は第 2 段階）。
   3. 条件未達のセッションもボタン無効化せず、警告を強めて削除許可。
@@ -2090,3 +2095,40 @@
 | `<queries>` に `android.intent.category.HOME` を追加 | 採用 | `Intent.CATEGORY_HOME` の実値文字列。API 30+ のパッケージ可視性のもとで既定ホーム判定を行うため（権限増加なし） |
 | `MIN_BRIGHTNESS` を `OverlayController.DIM_BRIGHTNESS` 参照に変更 | 採用 | 検証値と本番値のずれを防ぐため |
 | ユーザー確認を「自己完結・1 項目 1 推奨案」とするルールを `AGENTS.md` へ追記 | 採用 | ユーザー指示。参照任せを避けて判断しやすくするため |
+
+## user-20261226-n4v2kp
+
+- 日時：2026-12-26 09:12 +09:00
+- 担当：ユーザー（Qwen4 試験担当活用・コンテキスト圧縮注意の指示）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、再クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）、試験実行：OpenCode / Qwen4-35B-A3B（`w6:p8`）、自動レビュー：Gemini Code Assist
+- テーマ：PR #25 再クロスレビュー指摘（`N-1`〜`N-6`）対応と Qwen4 試験実行担当の初運用
+- 作業識別子：v2-on-device, issue-16, issue-23, pr-25, ops
+- 確認した統合先のコミット：`dcb1c62`（`main`、作業ブランチ `fix/issue-23-dim-and-pause-detail`、前コミット `0500034`）
+- 前提・参照：[PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)、[user-20261226-r7p4vn](#user-20261226-r7p4vn)
+- 引継ぎ：PR #25 へ push し `/gemini review` を投稿・180 秒後確認する（`main` マージ・実機再導入はユーザー承認待ち）。続けて別ブランチ `feat/issue-24-session-delete` で Issue #24 を並列実装・検証・独立レビュー・ローカルコミットまで進める。
+
+### [FACT] レビュー結果（PR #25 `0500034`）
+
+- **Gemini Code Assist 再レビュー**：指摘なし。
+- **Opus 5.6 再クロスレビュー（`w6:p7`）**：条件付き可（Critical 0 / Major 0 / Medium 2 [`N-1`, `N-2`] / Low 4 [`N-3`〜`N-6`]）。
+  - `N-1`：診断処理が `appSwitchedAway = true` より前に走り、保存遮断にわずかな隙間が広がっていた。
+  - `N-2`：既存セッションの引継ぎ欄を直接書き換えており、追記専用ルール（`docs/devlog/README.md`）に反していた。
+  - `N-3`：`kind=popup` は標準ポップアップではほぼ出ない（汎用レイアウトクラス名で `other` になる）。
+  - `N-4`：既定ホーム未設定時にシステムの選択画面 `android` が返り、`home=false` になり得る。
+  - `N-5`：停止処理中の切替では `app_switched` 行と `pause` 行が食い違う場合がある。
+  - `N-6`：Issue #24 の着手時期の記述揺れ、および誤字「離籍中」。
+
+### [FACT] 修正と Qwen4 試験実行結果
+
+- `CaptureAccessibilityService.kt`：`appSwitchedAway = true` と `requestPause` を診断ログ出力より先に移動（`N-1`）。`isDefaultHomePackage` で `android` を `null`（`unknown`）へ除外（`N-4`）。
+- `docs/devlog/devlog-0001.md`：`user-20261226-d3m9kx` の引継ぎ欄を原文へ復元し、`user-20261226-r7p4vn` へ `### [CORRECTION]` を追記・誤字と着手時期を統一（`N-2`・`N-6`）。
+- `docs/devlog/handover.md`：診断ログの読み方（`kind=other` の扱い、`pause` 行を正とすること）を追記（`N-3`・`N-5`）。
+- **`w6:p8`（OpenCode / Qwen4-35B-A3B）試験実行**：`../llm-knowledge-base` の知見（1 依頼 1 試験・書き写し禁止・原本照合）に従い、ビルド・ユニットテスト実行を依頼し 5 分 8 秒で完了。統括側で原本（`.exit=0`、`BUILD SUCCESSFUL in 37s`、JUnit `tests=119, failures=0, errors=0, skipped=0`、`git status` 変更 3 ファイルのみ）を直接照合して確認済み。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `appSwitchedAway = true` と `requestPause` を診断ログ出力より先に行う | 採用 | 診断の同期問い合わせが画像保存の遮断を遅らせないようにするため |
+| 既定ホーム解決結果が `android` のとき `null`（`unknown`）にする | 採用 | 既定ホーム未設定を `home=false` と誤認させないため |
+| `kind=popup` のコードは維持し、`handover.md` に読み方を添える | 採用 | 判別限界を文書化しておけば足り、追加の複雑さを避けられるため |
+| Qwen4（`w6:p8`）を試験実行・結果回収専用担当として採用 | 採用 | `../llm-knowledge-base` の知見どおり 1 依頼 1 試験・原本照合でコンテキスト圧縮と書き写し誤りを防げるため |

@@ -183,19 +183,22 @@ class CaptureAccessibilityService : AccessibilityService() {
         if (expectedTargetPackage == null) {
             expectedTargetPackage = incoming
         } else if (shouldPauseOnWindowPackage(expectedTargetPackage, incoming, packageName, imePackage)) {
-            // 診断ログは 1 回の停止につき 1 行だけ残す
-            if (!appSwitchedAway) {
+            // 画像保存の遮断を最優先で立て、停止要求の後に診断ログを 1 行だけ残す
+            val firstSwitch = !appSwitchedAway
+            // 手動停止などの処理中でも、届いた画像は破棄する
+            appSwitchedAway = true
+            val elapsedSec = run?.let { (SystemClock.elapsedRealtime() - it.startedAtMs) / 1000L }
+            val frames = activeFrameCount
+            requestPause("other", "app_switched")
+            if (firstSwitch) {
                 CaptureDiagnostics.appSwitched(
                     isFullScreen = event.isFullScreen,
                     kind = classifyWindowKind(event.className?.toString()),
                     isHome = isDefaultHomePackage(incoming),
-                    elapsedSec = run?.let { (SystemClock.elapsedRealtime() - it.startedAtMs) / 1000L },
-                    frameCount = activeFrameCount,
+                    elapsedSec = elapsedSec,
+                    frameCount = frames,
                 )
             }
-            // 手動停止などの処理中でも、届いた画像は破棄する
-            appSwitchedAway = true
-            requestPause("other", "app_switched")
         }
     }
 
@@ -213,7 +216,7 @@ class CaptureAccessibilityService : AccessibilityService() {
                 @Suppress("DEPRECATION")
                 packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
             }
-            resolved?.activityInfo?.packageName?.let { it == pkg }
+            resolved?.activityInfo?.packageName?.takeUnless { it == "android" }?.let { it == pkg }
         } catch (e: RuntimeException) {
             null
         }

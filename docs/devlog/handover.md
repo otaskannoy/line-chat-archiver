@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-26
-- 反映済み位置：[user-20261226-r7p4vn（PR #25 レビュー対応・確認ルール明文化・Issue #24 方針確定）](devlog-0001.md#user-20261226-r7p4vn)
+- 反映済み位置：[user-20261226-n4v2kp（PR #25 再レビュー指摘対応・Qwen4 試験担当の初運用）](devlog-0001.md#user-20261226-n4v2kp)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
@@ -26,6 +26,7 @@
 
 1. **Issue #23 の [PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25) 再レビュー確認・マージ（最優先）**：ブランチ `fix/issue-23-dim-and-pause-detail` の修正（`DIM_BRIGHTNESS=0.0001f`・セッション一覧への `detail` 併記・`app_switched` 非識別診断ログ強化［`kind`/`home`/`elapsedSec`、1 停止 1 行］・Toast 除外の削除）は `tests=119` 合格済み。旧コミット `f5b5a3e` で Pixel 10 Pro 実機確認済み（`2.00 nit / 0.0%`・`P0-3` RGB 変化ゼロ）。再レビュー確認とユーザー承認のうえ `main` へマージする。
    - 2026-12-25 夜の 56 枚停止は `FLAG_KEEP_SCREEN_ON` 無効ではなく 2 回とも `pause / other / app_switched` だった（詳細は [user-20261226-d3m9kx](devlog-0001.md#user-20261226-d3m9kx)・[user-20261226-r7p4vn](devlog-0001.md#user-20261226-r7p4vn)）。標準 Toast は `TYPE_WINDOW_STATE_CHANGED` を送らないため原因候補から除外済みで、**2 回目の停止原因は未特定**。再発時は `LcaDiag` の `app_switched fullScreen=... kind=... home=... elapsedSec=... frames=...` を確認する。
+   - 診断ログの読み方：`kind=other fullScreen=false` はポップアップまたはオーバーレイの可能性、`kind=other fullScreen=true` は名前から判別できない通常画面の可能性。停止理由の正は `capture.jsonl` / `LcaDiag` の `pause` 行とする（`app_switched` 行が `manual_stop` と並ぶ場合がある）。
 2. 確認後、一晩の撮影を再試行し、撮れた枚数と停止理由を確認する。
    - 設定済みの上限は 15,000 枚・480 分。`bottom_reached`（最下部）か `max_duration`（8 時間）なら想定どおり。
    - `thermal_severe`・`low_storage`・`app_switched`・`screen_off`・リトライ超過なら、夜間運用の問題として原因を調べる。
