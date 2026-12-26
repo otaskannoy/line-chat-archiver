@@ -111,6 +111,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         val handle = TextView(context).apply {
             text = "≡ Phase0"
             setTextColor(Color.BLACK)
+            textSize = 14f
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         attachDrag(handle)
@@ -123,8 +124,9 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         status = TextView(context).apply {
             text = "待機中"
-            setTextColor(Color.BLACK)
-            textSize = 12f
+            setTextColor(OverlayController.TEXT_COLOR_PRIMARY)
+            textSize = 14f
+            setLineSpacing(0f, 1.25f)
         }
         body.addView(status)
 
@@ -181,7 +183,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
     private fun smallButton(context: Context, label: String, onClick: () -> Unit) =
         Button(context).apply {
             text = label
-            textSize = 12f
+            textSize = 14f
             isAllCaps = false
             setOnClickListener { onClick() }
         }
@@ -920,7 +922,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
         const val BASE_FLAGS =
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-        const val PANEL_WIDTH_DP = 240
+        const val PANEL_WIDTH_DP = 280
         val MARKER_COLOR = 0xFFFF00FF.toInt()
 
         const val MIN_CAPTURE_INTERVAL_MS = 400L

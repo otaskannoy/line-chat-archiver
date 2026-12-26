@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.Gravity
@@ -116,8 +117,10 @@ class OverlayController(private val service: AccessibilityService) {
         hideFloatingPrompt()
         val messageView = TextView(themedContext).apply {
             text = message
-            setTextColor(Color.BLACK)
-            textSize = 14f
+            setTextColor(TEXT_COLOR_PRIMARY)
+            textSize = 17f
+            setLineSpacing(0f, 1.3f)
+            setPadding(0, 0, 0, dp(4))
             gravity = Gravity.CENTER
         }
         val buttons = LinearLayout(themedContext).apply {
@@ -181,7 +184,7 @@ class OverlayController(private val service: AccessibilityService) {
 
         val view = TextView(themedContext).apply {
             text = stopLabel(themedContext.getString(R.string.overlay_stop_initial_status))
-            textSize = 14f
+            textSize = 16f
             setTextColor(Color.WHITE)
             setBackgroundColor(STOP_COLOR)
             gravity = Gravity.CENTER
@@ -310,8 +313,8 @@ class OverlayController(private val service: AccessibilityService) {
 
     internal companion object {
         private const val TAG = "LcaOverlay"
-        private const val STOP_HEIGHT_DP = 40
-        private const val STOP_MIN_HEIGHT_DP = 28
+        private const val STOP_HEIGHT_DP = 44
+        private const val STOP_MIN_HEIGHT_DP = 32
         private const val RESUME_BOTTOM_MARGIN_DP = 96
         /**
          * 輝度最小化時に指定する値。
@@ -321,6 +324,7 @@ class OverlayController(private val service: AccessibilityService) {
          */
         internal const val DIM_BRIGHTNESS = 0.0001f
         private const val STOP_COLOR = 0xFFC62828.toInt()
+        const val TEXT_COLOR_PRIMARY = 0xFF111111.toInt()
 
         /** ガイド線どうしの最小間隔（画面高さ比）。 */
         const val MIN_ROI_RATIO = 0.20f
@@ -366,15 +370,26 @@ class OverlayController(private val service: AccessibilityService) {
 
 private fun panelLayout(context: Context) = LinearLayout(context).apply {
     orientation = LinearLayout.VERTICAL
-    setBackgroundColor(Color.argb(235, 250, 250, 250))
-    val padding = (8 * resources.displayMetrics.density).toInt()
+    val density = resources.displayMetrics.density
+    background = GradientDrawable().apply {
+        setColor(0xF2FFFFFF.toInt())
+        setStroke(density.toInt(), 0xFF888888.toInt())
+        cornerRadius = (10 * density).toInt().toFloat()
+    }
+    val padding = (12 * density).toInt()
     setPadding(padding, padding, padding, padding)
 }
 
 private fun panelButton(context: Context, label: String, onClick: () -> Unit) =
     Button(context).apply {
         text = label
+        textSize = 17f
         isAllCaps = false
+        val density = resources.displayMetrics.density
+        minHeight = (52 * density).toInt()
+        val horizontal = (16 * density).toInt()
+        val vertical = (8 * density).toInt()
+        setPadding(horizontal, vertical, horizontal, vertical)
         setOnClickListener { onClick() }
     }
 
@@ -406,8 +421,9 @@ private class RoiAdjusterView(
     private var dragStartRatio = 0f
 
     private val infoView = TextView(context).apply {
-        setTextColor(Color.BLACK)
-        textSize = 13f
+        textSize = 16f
+        setTextColor(OverlayController.TEXT_COLOR_PRIMARY)
+        setLineSpacing(0f, 1.25f)
         gravity = Gravity.CENTER
     }
     private val panel = panelLayout(context)

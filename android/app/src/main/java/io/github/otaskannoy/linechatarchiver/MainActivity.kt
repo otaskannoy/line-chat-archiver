@@ -8,6 +8,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -48,6 +49,8 @@ internal fun formatSessionReason(reason: String?, detail: String?, noneLabel: St
 /** 初期設定の案内、撮影の操作、保存済みセッションの再開・ZIP 保存・削除を行う画面。 */
 class MainActivity : Activity() {
 
+    private lateinit var serviceAlertCard: LinearLayout
+    private lateinit var serviceAlertStatusView: TextView
     private lateinit var serviceStatusView: TextView
     private lateinit var probeGuideView: TextView
     private lateinit var probeButton: Button
@@ -104,6 +107,8 @@ class MainActivity : Activity() {
     private var lastSeenDeleting = false
     private var stitching = false
     private var stitchedPdf: Uri? = null
+    private var setupExpanded = false
+    private var diagExpanded = false
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -120,12 +125,16 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ioExecutor = Executors.newSingleThreadExecutor()
+        setupExpanded = savedInstanceState?.getBoolean(STATE_SETUP_EXPANDED) ?: false
+        diagExpanded = savedInstanceState?.getBoolean(STATE_DIAG_EXPANDED) ?: false
         setContentView(buildContentView())
         savedInstanceState?.let(::reportInterruptedExport)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_SETUP_EXPANDED, setupExpanded)
+        outState.putBoolean(STATE_DIAG_EXPANDED, diagExpanded)
         val export = pendingExport
         if (export != null || exportPreparing) {
             outState.putBoolean(STATE_EXPORT_IN_PROGRESS, true)
@@ -161,38 +170,16 @@ class MainActivity : Activity() {
             isFocusableInTouchMode = true
         }
 
-        column.addHeading(R.string.section_service)
-        serviceStatusView = column.addText()
-        column.addButton(R.string.open_accessibility_settings) {
-            openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            column.addHeading(R.string.section_restricted)
-            column.addText(getString(R.string.restricted_guide))
-            column.addButton(R.string.open_app_details) {
-                openSettings(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", packageName, null),
-                    ),
-                )
-            }
-        }
-
-        column.addHeading(R.string.section_silent)
-        column.addText(getString(R.string.silent_guide))
+        addServiceAlert(column)
 
         column.addHeading(R.string.section_capture)
+        column.addText(getString(R.string.silent_short_guide))
         captureStateView = column.addText()
         startButton = column.addButton(R.string.start_new_capture) { startNewCapture() }
         stopButton = column.addButton(R.string.stop_capture) {
             CaptureAccessibilityService.instance?.requestPause("manual_stop")
             refreshCaptureControls()
         }
-
-        column.addHeading(R.string.section_settings)
-        addSettings(column)
 
         column.addHeading(R.string.section_sessions)
         column.addText(getString(R.string.sessions_guide))
@@ -211,27 +198,13 @@ class MainActivity : Activity() {
         exportStatusView = column.addText()
         sessionStatusView = column.addText()
         sessionList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(sessionList, rowParams(topMargin = dp(4)))
+        column.addView(sessionList, rowParams(topMargin = 0))
 
-        column.addHeading(R.string.section_probe)
-        probeGuideView = column.addText()
-        probeButton = column.addButton(R.string.show_probe_overlay) { toggleProbeOverlay() }
+        column.addHeading(R.string.section_settings)
+        addSettings(column)
 
-        column.addHeading(R.string.section_screen)
-        screenInfoView = column.addText()
-
-        column.addHeading(R.string.section_adb)
-        adbResultView = column.addText(describeAdbTestPath())
-        adbResultView.setTextIsSelectable(true)
-        column.addButton(R.string.write_adb_test_file) { writeAdbTestFile() }
-
-        column.addHeading(R.string.section_logs)
-        column.addButton(R.string.refresh_logs) { refreshLogs() }
-        logView = column.addText().apply {
-            typeface = Typeface.MONOSPACE
-            textSize = 11f
-            setTextIsSelectable(true)
-        }
+        addSetupSection(column)
+        addDiagSection(column)
 
         return ScrollView(this).apply {
             clipToPadding = false
@@ -249,17 +222,113 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 未接続のときだけ、画面の一番上に案内を出す。 */
+    private fun addServiceAlert(column: LinearLayout) {
+        serviceAlertCard = newCard(ALERT_FILL_COLOR, ALERT_STROKE_COLOR)
+        serviceAlertStatusView = serviceAlertCard.addText()
+        serviceAlertCard.addText(getString(R.string.service_alert_restricted_hint))
+        serviceAlertCard.addAccessibilitySettingsButton()
+        column.addView(serviceAlertCard, rowParams(topMargin = 0))
+    }
+
+    private fun addSetupSection(column: LinearLayout) {
+        val section = column.addCollapsible(
+            R.string.setup_open,
+            R.string.setup_close,
+            setupExpanded,
+        ) { setupExpanded = it }
+
+        section.addHeading(R.string.section_service)
+        serviceStatusView = section.addText()
+        section.addAccessibilitySettingsButton()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            section.addHeading(R.string.section_restricted)
+            section.addText(getString(R.string.restricted_guide))
+            section.addButton(R.string.open_app_details) {
+                openSettings(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null),
+                    ),
+                )
+            }
+        }
+
+        section.addHeading(R.string.section_silent)
+        section.addText(getString(R.string.silent_guide))
+    }
+
+    private fun addDiagSection(column: LinearLayout) {
+        val section = column.addCollapsible(
+            R.string.diag_open,
+            R.string.diag_close,
+            diagExpanded,
+        ) { diagExpanded = it }
+
+        section.addHeading(R.string.section_probe)
+        probeGuideView = section.addText()
+        probeButton = section.addButton(R.string.show_probe_overlay) { toggleProbeOverlay() }
+
+        section.addHeading(R.string.section_screen)
+        screenInfoView = section.addText()
+
+        section.addHeading(R.string.section_adb)
+        adbResultView = section.addText(describeAdbTestPath())
+        adbResultView.setTextIsSelectable(true)
+        section.addButton(R.string.write_adb_test_file) { writeAdbTestFile() }
+
+        section.addHeading(R.string.section_logs)
+        section.addButton(R.string.refresh_logs) { refreshLogs() }
+        logView = section.addText().apply {
+            typeface = Typeface.MONOSPACE
+            textSize = LOG_TEXT_SP
+            setLineSpacing(0f, LOG_LINE_SPACING_MULT)
+            setTextIsSelectable(true)
+        }
+    }
+
+    private fun LinearLayout.addAccessibilitySettingsButton() {
+        addButton(R.string.open_accessibility_settings) {
+            openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+    }
+
+    /** 開閉ボタンと、その中身を入れるレイアウトを追加する。 */
+    private fun LinearLayout.addCollapsible(
+        openRes: Int,
+        closeRes: Int,
+        expanded: Boolean,
+        onToggle: (Boolean) -> Unit,
+    ): LinearLayout {
+        val section = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (expanded) View.VISIBLE else View.GONE
+        }
+        lateinit var toggle: Button
+        toggle = addButton(if (expanded) closeRes else openRes) {
+            val open = section.visibility != View.VISIBLE
+            section.visibility = if (open) View.VISIBLE else View.GONE
+            toggle.setText(if (open) closeRes else openRes)
+            onToggle(open)
+        }
+        (toggle.layoutParams as LinearLayout.LayoutParams).topMargin = dp(24)
+        addView(section, rowParams(topMargin = 0))
+        return section
+    }
+
     private fun refreshServiceStatus() {
         val service = CaptureAccessibilityService.instance
-        serviceStatusView.setTextIfChanged(
-            getString(
-                when {
-                    service != null -> R.string.service_status_connected
-                    isServiceEnabledInSettings() -> R.string.service_status_enabled_not_connected
-                    else -> R.string.service_status_disabled
-                },
-            ),
+        val status = getString(
+            when {
+                service != null -> R.string.service_status_connected
+                isServiceEnabledInSettings() -> R.string.service_status_enabled_not_connected
+                else -> R.string.service_status_disabled
+            },
         )
+        serviceStatusView.setTextIfChanged(status)
+        serviceAlertStatusView.setTextIfChanged(status)
+        serviceAlertCard.visibility = if (service == null) View.VISIBLE else View.GONE
         probeButton.isEnabled = service != null && service.captureState != CaptureState.CAPTURING
         probeButton.setTextIfChanged(
             getString(
@@ -305,6 +374,7 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(prefs.loadMaxFrames().toString())
             hint = getString(R.string.max_frames_label)
+            styleInput()
         }
         column.addView(maxFramesInput, rowParams(topMargin = dp(4)))
         column.addText(getString(R.string.max_duration_label))
@@ -312,6 +382,7 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(prefs.loadMaxDurationMinutes().toString())
             hint = getString(R.string.max_duration_label)
+            styleInput()
         }
         column.addView(maxDurationInput, rowParams(topMargin = dp(4)))
         column.addText(getString(R.string.limits_guide))
@@ -321,6 +392,11 @@ class MainActivity : Activity() {
             setText(R.string.dim_screen_option)
             isChecked = prefs.loadDimScreenEnabled()
             setOnCheckedChangeListener { _, checked -> RoiPrefs(context).saveDimScreenEnabled(checked) }
+            textSize = BODY_TEXT_SP
+            setTextColor(TEXT_COLOR_PRIMARY)
+            setLineSpacing(0f, LINE_SPACING_MULT)
+            minHeight = dp(MIN_CONTROL_HEIGHT_DP)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         column.addView(dimCheck, rowParams(topMargin = dp(4)))
     }
@@ -465,7 +541,9 @@ class MainActivity : Activity() {
         sessionStatusView.text =
             if (sessions.isEmpty()) getString(R.string.sessions_empty) else ""
         for (summary in sessions) {
-            sessionList.addText(
+            val card = newCard(CARD_FILL_COLOR, CARD_STROKE_COLOR)
+            sessionList.addView(card, rowParams(topMargin = dp(12)))
+            card.addText(
                 getString(
                     R.string.session_row,
                     summary.sessionId,
@@ -478,11 +556,11 @@ class MainActivity : Activity() {
                         getString(R.string.session_value_none),
                     ),
                 ),
-            )
-            val resume = sessionList.addButton(R.string.resume_session) { resumeCapture(summary.dir) }
-            val pdf = sessionList.addButton(R.string.make_pdf) { startStitch(summary.dir) }
-            val export = sessionList.addButton(R.string.export_zip) { startExport(summary.dir) }
-            val delete = sessionList.addButton(R.string.delete_session) { confirmDelete(summary) }
+            ).setLineSpacing(0f, CARD_LINE_SPACING_MULT)
+            val resume = card.addButton(R.string.resume_session) { resumeCapture(summary.dir) }
+            val pdf = card.addButton(R.string.make_pdf) { startStitch(summary.dir) }
+            val export = card.addButton(R.string.export_zip) { startExport(summary.dir) }
+            val delete = card.addButton(R.string.delete_session) { confirmDelete(summary) }
             sessionRows.add(SessionRow(summary, resume, export, pdf, delete))
         }
         refreshCaptureControls()
@@ -575,7 +653,7 @@ class MainActivity : Activity() {
         } else {
             getString(R.string.delete_reason_interrupted)
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.delete_dialog_title)
             .setMessage(
                 getString(
@@ -591,6 +669,7 @@ class MainActivity : Activity() {
             .setPositiveButton(R.string.delete_session) { _, _ -> executeDelete(summary) }
             .setNegativeButton(R.string.delete_cancel, null)
             .show()
+        styleDialogMessage(dialog)
     }
 
     private fun executeDelete(summary: SessionSummary) {
@@ -849,7 +928,7 @@ class MainActivity : Activity() {
         exportStatusView.text = message
         export.partIndex = saved
         if (isFinishing) return
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setMessage(getString(R.string.export_next_part, saved + 1, count))
             .setCancelable(false)
             .setPositiveButton(R.string.export_next) { _, _ -> launchExportPicker() }
@@ -857,6 +936,7 @@ class MainActivity : Activity() {
                 finishExport(getString(R.string.export_cancelled, saved, count))
             }
             .show()
+        styleDialogMessage(dialog)
     }
 
     private fun finishExport(message: String) {
@@ -990,19 +1070,22 @@ class MainActivity : Activity() {
     private fun LinearLayout.addHeading(textRes: Int) {
         val view = TextView(context).apply {
             setText(textRes)
-            textSize = 18f
+            textSize = HEADING_TEXT_SP
+            setTextColor(TEXT_COLOR_PRIMARY)
             typeface = Typeface.DEFAULT_BOLD
             isAccessibilityHeading = true
         }
-        addView(view, rowParams(topMargin = dp(20)))
+        addView(view, rowParams(topMargin = dp(24)))
     }
 
     private fun LinearLayout.addText(content: CharSequence = ""): TextView {
         val view = TextView(context).apply {
             text = content
-            textSize = 14f
+            textSize = BODY_TEXT_SP
+            setTextColor(TEXT_COLOR_PRIMARY)
+            setLineSpacing(0f, LINE_SPACING_MULT)
         }
-        addView(view, rowParams(topMargin = dp(4)))
+        addView(view, rowParams(topMargin = dp(6)))
         return view
     }
 
@@ -1010,10 +1093,40 @@ class MainActivity : Activity() {
         val view = Button(context).apply {
             setText(textRes)
             isAllCaps = false
+            textSize = BODY_TEXT_SP
+            minHeight = dp(MIN_CONTROL_HEIGHT_DP)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener { onClick() }
         }
-        addView(view, rowParams(topMargin = dp(4)))
+        addView(view, rowParams(topMargin = dp(8)))
         return view
+    }
+
+    /** 枠と背景の付いた縦並びのレイアウト。 */
+    private fun newCard(fillColor: Int, strokeColor: Int): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(fillColor)
+                setStroke(dp(1), strokeColor)
+                cornerRadius = dp(8).toFloat()
+            }
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+
+    private fun EditText.styleInput() {
+        textSize = BODY_TEXT_SP
+        setTextColor(TEXT_COLOR_PRIMARY)
+        minHeight = dp(MIN_CONTROL_HEIGHT_DP)
+    }
+
+    /** ダイアログの本文はビューが表示後に取れるため、`show()` の直後に呼ぶ。 */
+    private fun styleDialogMessage(dialog: AlertDialog) {
+        dialog.findViewById<TextView>(android.R.id.message)?.apply {
+            textSize = BODY_TEXT_SP
+            setTextColor(TEXT_COLOR_PRIMARY)
+            setLineSpacing(0f, LINE_SPACING_MULT)
+        }
     }
 
     private fun rowParams(topMargin: Int): LinearLayout.LayoutParams =
@@ -1041,6 +1154,21 @@ class MainActivity : Activity() {
         @Volatile
         var stitchStartingUntilMs = 0L
         const val STITCH_START_GRACE_MS = 2_000L
+
+        const val TEXT_COLOR_PRIMARY = 0xFF111111.toInt()
+        const val CARD_FILL_COLOR = 0xFFF6F6F6.toInt()
+        const val CARD_STROKE_COLOR = 0xFFCCCCCC.toInt()
+        const val ALERT_FILL_COLOR = 0xFFFFF3E0.toInt()
+        const val ALERT_STROKE_COLOR = 0xFFE65100.toInt()
+        const val HEADING_TEXT_SP = 22f
+        const val BODY_TEXT_SP = 17f
+        const val LOG_TEXT_SP = 14f
+        const val LINE_SPACING_MULT = 1.3f
+        const val CARD_LINE_SPACING_MULT = 1.35f
+        const val LOG_LINE_SPACING_MULT = 1.25f
+        const val MIN_CONTROL_HEIGHT_DP = 52
+        const val STATE_SETUP_EXPANDED = "setupExpanded"
+        const val STATE_DIAG_EXPANDED = "diagExpanded"
 
         const val STATUS_REFRESH_MS = 1_000L
         const val REQUEST_EXPORT = 1001
