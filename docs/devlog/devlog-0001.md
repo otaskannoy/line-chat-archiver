@@ -2198,3 +2198,20 @@
 | 指摘 | 判断 | 理由 |
 | --- | --- | --- |
 | `deleting = true` をメインスレッド側へ移し、完了時の重複 `refreshSessions()` を省く（PR #26 Gemini medium） | 不採用 | `MainActivity.onDestroy()` が `ioExecutor.shutdownNow()` で未実行タスクを破棄するため、メインスレッドで立てると画面回転時に `finally { deleting = false }` が呼ばれず永久ロックされる危険がある。既存の `exportWriting` と同じくタスク内セットを維持し、重複更新は `listGeneration` で無害化されている |
+
+## user-20261226-p7dim
+
+- 日時：2026-12-26 09:44 +09:00
+- 担当：ユーザー（Pixel 7 実機操作）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：PR #27 マージと、Pixel 7 での `DIM_BRIGHTNESS = 0.0001f` 実機確認
+- 作業識別子：v2-on-device, issue-16, issue-23, pr-27
+- 確認した統合先のコミット：`e944380`（`main`、PR #27 マージ済み。作業ブランチ `docs/pixel7-dim-check`）
+- 前提・参照：[PR #27](https://github.com/otaskannoy/line-chat-archiver/pull/27)、[user-20261226-m26done](#user-20261226-m26done)
+- 引継ぎ：Pixel 10 Pro・Pixel 7 の両機種で `0.0001f` の最小輝度クランプ・完全消灯なし・RGB 変化ゼロ・自動輝度復帰を確認済み。次は今夜以降の Pixel 10 Pro 一晩撮影再試行で `0.0001f` の暗さと `app_switched` 再発有無を確認し、問題なければ Issue #23 を閉じる。
+
+### [FACT] 状態と実測値（Pixel 7、数値・状態のみ）
+
+- **PR #27 マージ**：Gemini Code Assist 自動レビュー指摘なしのため、`e944380` で `main` へマージ済み。
+- **Pixel 7 APK 導入**：`adb.exe install -r` で上書き導入成功（`Success`）。
+- **`P0-3`（`minBrightness=0.0001`・`259,200 px`）**：`controlMaxChannelDiff=0`、`dimMaxChannelDiff=0`（RGB 変化完全ゼロ）。
+- **`dumpsys display` の `BrightnessEvent`**：`brt=1.0E-4(2.4%), nits=2.0996, reason=override(...)`（終了後は自動輝度へ正常復帰）。完全消灯しないことを確認。
