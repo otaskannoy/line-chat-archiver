@@ -16,8 +16,10 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from stitcher.config import StitchConfig
+from stitcher.match_cache import MatchCache, compute_match_fingerprint
 from stitcher.models import (
     AdjustmentOverride,
+    CandidateDy,
     FrameRecord,
     LoadedSession,
     ProgressCallback,
@@ -48,6 +50,8 @@ _PREVIEW_STRIP_PX = 200
 _PREVIEW_LABEL_PX = 16
 _PREVIEW_LINE_PX = 4
 _PREVIEW_MIN_WIDTH = 260  # ラベルが切れない幅
+_CANDIDATE_HEADER_PX = 24
+_CANDIDATE_TICK_PX = 16  # 切り替え位置の目盛りの長さ（左右端）
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +179,7 @@ def assemble_session(
     seam_preview_dir: Path | None = None,
     generated_at: str | None = None,
     progress: ProgressCallback | None = None,
+    match_cache: MatchCache | None = None,
 ) -> AssemblyResult:
     """フレームのつなぎを決め、セグメント構成と診断レポートを返す。
 
@@ -183,13 +188,18 @@ def assemble_session(
     自動で重複と判定したフレームは anchor を変えない。どちらも anchor と同じ位置なので、
     その index を fromIndex とする後続の手動指定も適用する。
     適用できない手動指定は ValidationError とする。
+    match_cache を渡すと、照合済みのペアは画像を読まずに使い回し、新しい照合結果を追加する。
     """
     config = config if config is not None else StitchConfig()
+    if match_cache is not None:
+        expected = compute_match_fingerprint(session, config, thresholds)
+        if match_cache.fingerprint != expected:
+            raise ValidationError("照合キャッシュの条件がセッションまたは設定と一致しません")
     usable = [f for f in session.frames if f.index not in session.missing_indices]
     if not usable:
         raise ValidationError("有効なフレームが 0 枚です")
 
-    state = _stitch(session, usable, config, thresholds, progress)
+    state = _stitch(session, usable, config, thresholds, progress, match_cache)
     transitions = tuple(state.transitions)
     if seam_preview_dir is not None:
         transitions = write_seam_previews(session, transitions, seam_preview_dir)
@@ -237,6 +247,7 @@ def _stitch(
     config: StitchConfig,
     thresholds: OverlapThresholds | None,
     progress: ProgressCallback | None = None,
+    match_cache: MatchCache | None = None,
 ) -> _Stitching:
     meta = session.meta
     height = meta.base_roi.height
@@ -259,24 +270,36 @@ def _stitch(
         return cache[frame.index]
 
     def match(a: FrameRecord, b: FrameRecord, same_screen: int) -> TransitionResult:
-        return estimate_features_overlap(
+        # 欠損・飛ばしたフレームの分は進んでいるが、同じ画面だったフレームまでは進んでいない
+        steps = max(1, b.index - same_screen)
+        if match_cache is not None:
+            cached = match_cache.get("step", a.index, b.index, steps)
+            if cached is not None:
+                return cached
+        result = estimate_features_overlap(
             features(a),
             features(b),
             meta.scroll.planned_dy,
             from_index=a.index,
             to_index=b.index,
-            # 欠損・飛ばしたフレームの分は進んでいるが、同じ画面だったフレームまでは進んでいない
-            steps=max(1, b.index - same_screen),
+            steps=steps,
             config=config,
             thresholds=thresholds,
         )
+        if match_cache is not None:
+            match_cache.put("step", a.index, b.index, steps, result)
+        return result
 
     def crosses_resume(previous_index: int, index: int) -> bool:
         """previous_index から index までの間に、撮影の再開があるか。"""
         return bisect_left(resumed_after, previous_index) < bisect_left(resumed_after, index)
 
     def match_resumed(a: FrameRecord, b: FrameRecord) -> TransitionResult:
-        return estimate_resume_overlap(
+        if match_cache is not None:
+            cached = match_cache.get("resume", a.index, b.index, 0)
+            if cached is not None:
+                return cached
+        result = estimate_resume_overlap(
             features(a),
             features(b),
             from_index=a.index,
@@ -284,6 +307,9 @@ def _stitch(
             config=config,
             thresholds=thresholds,
         )
+        if match_cache is not None:
+            match_cache.put("resume", a.index, b.index, 0, result)
+        return result
 
     def recover_resume(base: FrameRecord, first: int) -> tuple[int, TransitionResult] | None:
         """再開時に画面が base より上へ戻っていた場合に、戻った分を飛ばしてつなぐ。
@@ -460,24 +486,127 @@ def _describe(override: AdjustmentOverride) -> str:
 # --- 継ぎ目プレビュー ---
 
 
+def candidate_preview_filename(from_index: int, to_index: int, rank: int, dy: int) -> str:
+    """候補 dy でつないだ確認用画像のファイル名（rank は画像を作れる候補内の 1 始まり順位）。"""
+    return f"seam_{from_index:05d}_{to_index:05d}_cand{rank:02d}_dy{dy}.png"
+
+
+def expected_preview_filenames(
+    transitions: Sequence[TransitionResult],
+    roi_height: int,
+    *,
+    include_candidate_stitched: bool = False,
+) -> set[str]:
+    """write_seam_previews が同じ指定で書くファイル名の集合。"""
+    names = set()
+    for transition in transitions:
+        if transition.confidence in ("LOW", "FAILED"):
+            names.add(_seam_filename(transition))
+        if include_candidate_stitched:
+            names.update(
+                candidate_preview_filename(
+                    transition.from_index, transition.to_index, rank, candidate.dy
+                )
+                for rank, candidate in enumerate(
+                    _stitchable_candidates(transition, roi_height), start=1
+                )
+            )
+    return names
+
+
 def write_seam_previews(
     session: LoadedSession,
     transitions: Sequence[TransitionResult],
     preview_dir: Path,
+    *,
+    include_candidate_stitched: bool = False,
 ) -> tuple[TransitionResult, ...]:
     """LOW / FAILED の継ぎ目の比較 PNG を書き、preview_file を設定して返す。
 
+    include_candidate_stitched なら、FAILED の継ぎ目を候補 dy ごとに実際につないだ PNG も書く。
     対象がなければフォルダを作らない。
     """
     updated = []
     for transition in transitions:
         if transition.confidence in ("LOW", "FAILED"):
-            name = f"seam_{transition.from_index:05d}_{transition.to_index:05d}.png"
+            name = _seam_filename(transition)
             preview_dir.mkdir(parents=True, exist_ok=True)
             _render_seam(session, transition).save(preview_dir / name, "PNG")
+            if include_candidate_stitched:
+                _write_candidate_previews(session, transition, preview_dir)
             transition = replace(transition, preview_file=name)
         updated.append(transition)
     return tuple(updated)
+
+
+def _seam_filename(transition: TransitionResult) -> str:
+    return f"seam_{transition.from_index:05d}_{transition.to_index:05d}.png"
+
+
+def _stitchable_candidates(transition: TransitionResult, roi_height: int) -> list[CandidateDy]:
+    """FAILED の継ぎ目で、つないだ画像を作る候補（dy の重複は先のものだけ）。"""
+    if transition.confidence != "FAILED":
+        return []
+    unique: dict[int, CandidateDy] = {}
+    for candidate in transition.candidates:
+        if 0 <= candidate.dy < roi_height:
+            unique.setdefault(candidate.dy, candidate)
+    return list(unique.values())
+
+
+def _write_candidate_previews(
+    session: LoadedSession, transition: TransitionResult, preview_dir: Path
+) -> None:
+    candidates = _stitchable_candidates(transition, session.meta.base_roi.height)
+    if not candidates:
+        return
+    upper = load_base_roi_rgb(session, transition.from_index)
+    lower = load_base_roi_rgb(session, transition.to_index)
+    for rank, candidate in enumerate(candidates, start=1):
+        name = candidate_preview_filename(
+            transition.from_index, transition.to_index, rank, candidate.dy
+        )
+        image = _render_candidate(upper, lower, transition, rank, candidate)
+        image.save(preview_dir / name, "PNG")
+
+
+def _render_candidate(
+    upper: np.ndarray,
+    lower: np.ndarray,
+    transition: TransitionResult,
+    rank: int,
+    candidate: CandidateDy,
+) -> Image.Image:
+    """実際の結合と同じく、重なりの中央で切り替えてつないだ画像にする。
+
+    本文は、切り替え位置を示す左右端の目盛りを除いて加工しない。
+    """
+    height, width = upper.shape[:2]
+    dy = candidate.dy
+    if dy == 0:
+        seam, body, note = None, upper, "duplicate"
+    else:
+        seam = dy + (height - dy) // 2
+        body, note = np.concatenate([upper[:seam], lower[seam - dy :]]), f"seam y={seam}"
+
+    canvas = Image.new("RGB", (width, _CANDIDATE_HEADER_PX + len(body)), _WHITE)
+    draw = ImageDraw.Draw(canvas)
+    pair = f"from {transition.from_index} -> to {transition.to_index}"
+    detail = f"cand #{rank}: dy={dy} score={candidate.score:.2f} | {note}"
+    header = f"{pair} | {detail}"
+    if draw.textlength(header) <= width - 8:
+        draw.text((4, 6), header, fill=_RED)
+    else:  # 幅が狭いときは 2 行に分ける
+        draw.text((4, 0), pair, fill=_RED)
+        draw.text((4, 11), detail, fill=_RED)
+    # 本文は後から貼り、ヘッダの文字がはみ出しても残らないようにする
+    canvas.paste(Image.fromarray(body), (0, _CANDIDATE_HEADER_PX))
+    if seam is not None:
+        y = _CANDIDATE_HEADER_PX + seam
+        tick = min(_CANDIDATE_TICK_PX, width)
+        for left in (0, width - tick):
+            draw.rectangle((left, y - 1, left + tick - 1, y), fill=_RED)
+    return canvas
 
 
 def _render_seam(session: LoadedSession, transition: TransitionResult) -> Image.Image:
