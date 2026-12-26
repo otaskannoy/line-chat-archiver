@@ -2474,3 +2474,18 @@
 - `SeamPreviewRenderer.kt`：デコード・出力 `Bitmap` を `RGB_565` 化しメモリ使用量を半減（`5061079311`, `5061079314`）。
 - `stitch_job.py` / `test_stitch_job.py`：`check_report.json`（`5061079317`）および `pdf_report.json` の読込・パースを `try/except (OSError, ValueError, KeyError, TypeError)` で保護（パス漏えい防止のため例外種別のみ返却）し、破損レポートのテスト 1 件を追加。
 - 検証：Python `test_stitch_job.py` → **`5 passed in 1.70s`**。Android `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 26s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows の symlink 権限不足）。
+
+## user-20261227-pr36fix2
+
+- 日時：2026-12-27 00:20 +09:00
+- 担当：統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：PR #36 の Gemini Code Assist 再レビュー指摘 1 件（`5061101331`）への対応
+- 作業識別子：v2-on-device, issue-35, pr-36
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[PR #36](https://github.com/otaskannoy/line-chat-archiver/pull/36)、[user-20261226-pr36fix](#user-20261226-pr36fix)
+- 引継ぎ：push 後に単独行 `/gemini review` を投稿し、180 秒後に再レビューを確認する。マージは再レビュー確認とユーザー承認後に行う。
+
+### [FACT] 対応内容と検証
+
+- `SeamAdjustActivity.kt`：`load(sessionId)` 内で `workDir` をバックグラウンドスレッドではなくメインスレッドで初期化し、`IllegalArgumentException` は `finishWithMessage(R.string.seam_session_missing)` で終了するよう修正（`5061101331`）。バックグラウンド処理にはローカル変数 `targetWorkDir`・`targetSessionDir` をキャプチャして渡す。
+- 検証：Android `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 25s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows の symlink 権限不足による `writeAdjustmentsRejectsSymbolicLink`）。

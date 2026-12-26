@@ -92,18 +92,25 @@ class SeamAdjustActivity : Activity() {
     }
 
     private fun load(sessionId: String) {
+        try {
+            workDir = SeamAdjustmentStore.sessionWorkDir(filesDir, sessionId)
+        } catch (e: IllegalArgumentException) {
+            finishWithMessage(R.string.seam_session_missing)
+            return
+        }
+        val targetWorkDir = workDir
+        val targetSessionDir = sessionDir
         content.addText(getString(R.string.seam_loading))
         runInBackground({
-            workDir = SeamAdjustmentStore.sessionWorkDir(filesDir, sessionId)
-            val report = File(workDir, SeamAdjustmentStore.CHECK_REPORT_FILE)
+            val report = File(targetWorkDir, SeamAdjustmentStore.CHECK_REPORT_FILE)
             check(report.isFile) { "no check report" }
             Loaded(
                 SeamAdjustmentStore.loadFailedSeams(
                     report,
-                    sessionDir,
-                    File(workDir, SeamAdjustmentStore.SEAMS_DIR_NAME),
+                    targetSessionDir,
+                    File(targetWorkDir, SeamAdjustmentStore.SEAMS_DIR_NAME),
                 ),
-                SeamAdjustmentStore.loadExistingOverrides(File(workDir, SeamAdjustmentStore.ADJUSTMENTS_FILE)),
+                SeamAdjustmentStore.loadExistingOverrides(File(targetWorkDir, SeamAdjustmentStore.ADJUSTMENTS_FILE)),
             )
         }) { result ->
             val loaded = result.getOrNull()
