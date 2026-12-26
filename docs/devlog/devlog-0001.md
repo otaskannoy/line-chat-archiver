@@ -2254,3 +2254,34 @@
 | 未接続警告カードに制限付き設定解除の導線文を追加（`U-1`） | 採用 | APK 導入直後にオンにできず迷うのを防ぐため |
 | 「撮影」見出し下にサイレントモード 1 行案内を追加（`U-2`） | 採用 | `docs/architecture.md` の「開始時にサイレントモード推奨を案内」と整合させるため |
 | `U-3`〜`U-7` の調整 | 先送り | 機能影響や操作不能はなく、実機の文字サイズ標準・「大」・最大での表示を見て判断する |
+
+## user-20261226-pr29done
+
+- 日時：2026-12-26 13:28 +09:00
+- 担当：ユーザー（Pixel 7 実機目視確認・マージ承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：PR #29（UI 視認性改善）の Pixel 7 目視確認と `main` マージ
+- 作業識別子：v2-on-device, ui-readability, pr-29
+- 確認した統合先のコミット：`de81767`（`main`、PR #29 マージ済み。作業ブランチ `docs/pr29-ui-verified`）
+- 前提・参照：[PR #29](https://github.com/otaskannoy/line-chat-archiver/pull/29)、[user-20261226-uiread](#user-20261226-uiread)
+- 引継ぎ：PR #29 を `main` へマージ済み。次は今夜以降の Pixel 10 Pro 一晩撮影再試行（必要なら PR #29 反映 APK の上書き導入後）と Issue #23 クローズ判定へ進む。
+
+### [FACT] 状態と確認結果
+
+- **Pixel 7 導入・目視確認**：`feat/ui-readability`（`546304e`）の Debug APK を `adb.exe install -r` で上書き導入成功（`Success`）。ユーザーによる目視確認で「問題なし」。
+- **PR #29 自動レビュー**：Gemini Code Assist（`546304e`、レビュー ID `6512320613`）は指摘なし（インライン・一般コメントなし）。
+- **`main` マージとブランチ整理**：PR #29 を `main`（`de81767`）へマージし、リモート・ローカルの `feat/ui-readability` ブランチを削除済み。
+- **残課題の追跡**：先送り項目 `U-3`〜`U-7` および文字サイズ「大」・最大／画面回転時の確認は引き続き `handover.md` の未確認欄で追跡。
+
+## user-20261226-p10ui
+
+- 日時：2026-12-26 13:30 +09:00
+- 担当：ユーザー（Pixel 10 Pro 接続・導入承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：Pixel 10 Pro への PR #29（UI 視認性改善）反映済み APK 上書き導入
+- 作業識別子：v2-on-device, ui-readability, issue-23
+- 確認した統合先のコミット：`de81767`（`main`、PR #29 マージ済み。作業ブランチ `docs/pr29-ui-verified`）
+- 前提・参照：[PR #29](https://github.com/otaskannoy/line-chat-archiver/pull/29)、[user-20261226-pr29done](#user-20261226-pr29done)
+- 引継ぎ：Pixel 10 Pro にも PR #25・#26・#29 反映済みの最新 APK を導入済み。次は今夜以降の Pixel 10 Pro 一晩撮影再試行と Issue #23 クローズ判定へ進む。
+
+### [FACT] 導入結果
+
+- `Pixel 10 Pro` へ `app-debug.apk`（`de81767` / `546304e` と同一コード）を `adb.exe install -r` で上書き導入成功（`Success`）。

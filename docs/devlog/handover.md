@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-26
-- 反映済み位置：[user-20261226-uiread（UI 視認性改善の実装・レビュー完了）](devlog-0001.md#user-20261226-uiread)
+- 反映済み位置：[user-20261226-p10ui（Pixel 10 Pro へ PR #29 反映済み APK 導入）](devlog-0001.md#user-20261226-p10ui)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
@@ -11,7 +11,7 @@
 - `step1-android`: **完了**（PR #12 `76e8144`・PR #13 `4f5a43a` マージ済み、`S1-1`〜`S1-7` 完了）。[完了記録](devlog-0001.md#user-20261224-s1done)
 - `step3`: **完了**（PR #15 `7e473e9` マージ済み、`92 passed`、`S3-1`〜`S3-3` すべて完了）。Pixel 7 で `app_switched`・`bottom_reached`・`crash_recovery`・`dimScreen` 暗転確認付き 91 枚完走・510 枚 2 パート SAF 分割 ZIP → `stitcher` 自動連番結合（`509/509 HIGH`）を確認済み。[完了記録](devlog-0001.md#user-20261224-s3done)
 - `ops`: Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10) の単独 `herdr agent prompt` 運用と `/gemini review` 後 **3 分（180 秒）** 自動取得ルール（`3b600d7`）を `AGENTS.md` へ反映・運用中。
-- `v2-on-device`（Issue #16）: `G0`・`G1`・`G3` 合格、`G2` は速度の目安を見直して受け入れ。アプリ内での PDF 作成は PR #20 `6c729ba`、撮影時間の上限変更は PR #21 `abff787`、Issue #23 修正の [PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)（`e2c9d2c`）、Issue #24（アプリ内セッション削除導線）の [PR #26](https://github.com/otaskannoy/line-chat-archiver/pull/26)（`71221f6`）、記録 PR #27（`e944380`）・PR #28（`531615e`）はいずれも **`main` マージ済み**。現在、**`feat/ui-readability`（老眼向け UI 視認性改善）を実装・Opus 5.6 レビュー・テスト完了、ローカルコミット済み（実機導入・目視確認・push/PR 作成は承認待ち）**。`G4`（夜間長時間運用）の一晩撮影再試行待ち（Issue #23 クローズ判定を含む）、`G5`〜`G8` は未着手。
+- `v2-on-device`（Issue #16）: `G0`・`G1`・`G3` 合格、`G2` は速度の目安を見直して受け入れ。アプリ内での PDF 作成は PR #20 `6c729ba`、撮影時間の上限変更は PR #21 `abff787`、Issue #23 修正の [PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)（`e2c9d2c`）、Issue #24（アプリ内セッション削除導線）の [PR #26](https://github.com/otaskannoy/line-chat-archiver/pull/26)（`71221f6`）、記録 PR #27（`e944380`）・PR #28（`531615e`）、UI 視認性改善の [PR #29](https://github.com/otaskannoy/line-chat-archiver/pull/29)（`de81767`）はいずれも **`main` マージ済み**。`G4`（夜間長時間運用）の一晩撮影再試行待ち（Issue #23 クローズ判定を含む）、`G5`〜`G8` は未着手。
 
 ## 次の担当へ（v2-on-device）
 
@@ -24,7 +24,7 @@
 
 ### 次にすること
 
-1. **今夜以降の Pixel 10 Pro 一晩撮影再試行と Issue #23 クローズ判定（最優先）**：最新 APK（PR #25・#26 反映済み）を Pixel 10 Pro へ導入済み。一晩撮影を試し、輝度 `0.0001f`（約 2.0 nit / 0.0%）の暗さと、`app_switched` が再発しないかを確認する。問題なければ Issue #23 を閉じる。
+1. **今夜以降の Pixel 10 Pro 一晩撮影再試行と Issue #23 クローズ判定（最優先）**：Pixel 10 Pro にも PR #25・#26・#29 反映済みの最新 APK を上書き導入済み。一晩撮影を試し、輝度 `0.0001f`（約 2.0 nit / 0.0%）の暗さと、`app_switched` が再発しないかを確認する。問題なければ Issue #23 を閉じる。
    - 2026-12-25 夜の 56 枚停止は `FLAG_KEEP_SCREEN_ON` 無効ではなく 2 回とも `pause / other / app_switched` だった（詳細は [user-20261226-d3m9kx](devlog-0001.md#user-20261226-d3m9kx)・[user-20261226-r7p4vn](devlog-0001.md#user-20261226-r7p4vn)）。標準 Toast は `TYPE_WINDOW_STATE_CHANGED` を送らないため原因候補から除外済みで、**2 回目の停止原因は未特定**。再発時は `LcaDiag` の `app_switched fullScreen=... kind=... home=... elapsedSec=... frames=...` を確認する。
    - 診断ログの読み方：`kind=other fullScreen=false` はポップアップまたはオーバーレイの可能性、`kind=other fullScreen=true` は名前から判別できない通常画面の可能性。停止理由の正は `capture.jsonl` / `LcaDiag` の `pause` 行とする（`app_switched` 行が `manual_stop` と並ぶ場合がある）。
 2. 確認後、一晩の撮影を再試行し、撮れた枚数と停止理由を確認する。
@@ -41,7 +41,7 @@
 - 16KB ページの端末での動作（`libfreetype.so` のみ未対応。Pixel 10 Pro は現在 4KB）。
 - Issue #23 の 2 回目の `app_switched` 停止の原因が「おやすみモード由来かどうか」（ダークテーマ適用・「画面を暗く保つ」との関係）。
 - Pixel 10 Pro・Pixel 7 以外の端末での `DIM_BRIGHTNESS = 0.0001f` の挙動（最小輝度へのクランプ・完全消灯しないこと）。
-- `feat/ui-readability` の実機での表示確認（文字サイズ標準・「大」・最大での ROI 調整パネル・停止ボタン・案内パネル・削除確認ダイアログ、画面回転時の折りたたみ復元）。
+- PR #29（UI 視認性改善）の Pixel 7 標準表示は確認済み。残未確認は文字サイズ「大」・最大での ROI 調整パネル・停止ボタン・案内パネル・削除確認ダイアログ、画面回転時の折りたたみ復元（`U-3`〜`U-7` の要否判定を含む）。
 - `app_switched` 診断ログの `home=` 判定値の実機動作。
 - Issue #24（セッション削除導線）の残未確認事項（ゴミ箱へ移動した PDF が `openFileDescriptor` で開けるか、1 万枚規模の所要時間、通知からの別インスタンス起動）、および実シンボリックリンクを含むツリーの非追従削除テスト。（通常の不要セッション削除と `sessions_trash/` 残骸ゼロは Pixel 10 Pro で確認済み。）
 
