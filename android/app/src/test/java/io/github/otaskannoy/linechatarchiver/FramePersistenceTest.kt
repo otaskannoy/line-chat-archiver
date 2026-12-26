@@ -306,6 +306,27 @@ class FramePersistenceTest {
     }
 
     @Test
+    fun forgetSession_rereadsOnNextWrite() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+
+        FramePersistence.forgetSession(dir)
+
+        assertReads(1) { writeFrame(1) }
+        assertReads(0) { writeFrame(2) }
+    }
+
+    @Test
+    fun forgetSession_otherDirectory_keepsRecordedIndexes() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+
+        FramePersistence.forgetSession(File(temp.root, "session-b"))
+
+        assertReads(0) { writeFrame(1) }
+    }
+
+    @Test
     fun writeFrame_afterRecovery_continues() {
         FramePersistence.createSession(dir, meta())
         writeFrame(0)

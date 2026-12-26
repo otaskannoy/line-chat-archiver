@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-26
-- 反映済み位置：[user-20261226-n4v2kp（PR #25 再レビュー指摘対応・Qwen4 試験担当の初運用）](devlog-0001.md#user-20261226-n4v2kp)
+- 反映済み位置：[user-20261226-i24impl（PR #25 確定・Issue #24 並列実装/検証/レビュー完了）](devlog-0001.md#user-20261226-i24impl)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
@@ -11,7 +11,7 @@
 - `step1-android`: **完了**（PR #12 `76e8144`・PR #13 `4f5a43a` マージ済み、`S1-1`〜`S1-7` 完了）。[完了記録](devlog-0001.md#user-20261224-s1done)
 - `step3`: **完了**（PR #15 `7e473e9` マージ済み、`92 passed`、`S3-1`〜`S3-3` すべて完了）。Pixel 7 で `app_switched`・`bottom_reached`・`crash_recovery`・`dimScreen` 暗転確認付き 91 枚完走・510 枚 2 パート SAF 分割 ZIP → `stitcher` 自動連番結合（`509/509 HIGH`）を確認済み。[完了記録](devlog-0001.md#user-20261224-s3done)
 - `ops`: Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10) の単独 `herdr agent prompt` 運用と `/gemini review` 後 **3 分（180 秒）** 自動取得ルール（`3b600d7`）を `AGENTS.md` へ反映・運用中。
-- `v2-on-device`（Issue #16）: `G0`・`G1`・`G3` 合格、`G2` は速度の目安を見直して受け入れ。アプリ内での PDF 作成は PR #20 `6c729ba`、撮影時間の上限変更は PR #21 `abff787` でマージ済み。**`G4`（夜間の長時間運用）の途中で、Issue #23 の修正 [PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)（輝度 `0.0001f`・停止理由 `detail` 併記・`app_switched` 診断ログ強化）をクロスレビュー指摘反映まで完了し、再レビュー待ち（`main` マージ・実機再導入は承認待ち）**。Issue #24（アプリ内セッション削除導線）は 5 方針が承認済みで、PR #25 完了後に別ブランチで先行実装予定。`G5`〜`G8` は未着手。再開手順は下の「次の担当へ」を参照。
+- `v2-on-device`（Issue #16）: `G0`・`G1`・`G3` 合格、`G2` は速度の目安を見直して受け入れ。アプリ内での PDF 作成は PR #20 `6c729ba`、撮影時間の上限変更は PR #21 `abff787` でマージ済み。**`G4`（夜間の長時間運用）の途中で、Issue #23 の修正 [PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)（`2e80e4d`：輝度 `0.0001f`・停止理由 `detail` 併記・`app_switched` 診断ログ強化）は Opus 5.6 / Gemini とも指摘解消・指摘なしでマージ待ち（実機再導入も承認待ち）**。**[Issue #24](https://github.com/otaskannoy/line-chat-archiver/issues/24)（アプリ内セッション削除導線）は `feat/issue-24-session-delete`（`2e80e4d` から分岐）に実装・テスト（`155 passed`）・Opus 5.6 再レビュー「マージ可」・ローカルコミットまで完了（push・PR 作成・Gemini review・実機確認は承認待ち）**。`G5`〜`G8` は未着手。再開手順は下の「次の担当へ」を参照。
 
 ## 次の担当へ（v2-on-device）
 
@@ -42,6 +42,7 @@
 - Issue #23 の 2 回目の `app_switched` 停止の原因が「おやすみモード由来かどうか」（ダークテーマ適用・「画面を暗く保つ」との関係）。
 - Pixel 10 Pro 以外の端末（Pixel 7 等）での `DIM_BRIGHTNESS = 0.0001f` の挙動（最小輝度へのクランプ・完全消灯しないこと）。
 - `app_switched` 診断ログの `home=` 判定値の実機動作。
+- Issue #24（セッション削除導線）の実機動作（消してよいセッションでの削除、ゴミ箱へ移動した PDF が `openFileDescriptor` で開けるか、1 万枚規模の所要時間、通知からの別インスタンス起動）、および実シンボリックリンクを含むツリーの非追従削除テスト。
 
 ### ユーザーとの進め方
 
@@ -55,7 +56,7 @@
 
 - Android のビルドには Python 3.13 が必要。この PC では `android/local.properties`（Git 対象外）の `chaquopy.buildPython` に設定済み。別の PC では `android/README.md` を参照。
 - WSL から `git.exe`・`adb.exe`・`cmd.exe` を呼ぶときは `</dev/null` を付ける（標準入力を読み取ってしまうため）。コミットメッセージはファイルに書き、`git.exe commit -F - < ファイル` で渡す。
-- テスト：`android/` で `cmd.exe /c "gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon"`（2026-12-26 時点で 119 件、`fix/issue-23-dim-and-pause-detail` 上）。`stitcher/` は `PYTHONPATH=src ../.venv/bin/python -m pytest`（2026-12-25 時点で 568 件。全体では数分かかるため、ファイル別に並列実行すると速い）。
+- テスト：`android/` で `cmd.exe /c "gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon"`（2026-12-26 時点で `feat/issue-24-session-delete` 上 155 件、`fix/issue-23-dim-and-pause-detail` 上 119 件）。`stitcher/` は `PYTHONPATH=src ../.venv/bin/python -m pytest`（2026-12-25 時点で 568 件。全体では数分かかるため、ファイル別に並列実行すると速い）。
 - 実機の更新は `adb.exe install -r`。署名が合わず失敗しても、撮影データが消えるためアンインストールしない。
 - 撮影の診断は `adb.exe logcat -s LcaDiag`（数値と状態のみ）。端末のログは古いものから消えるため、一晩分は残らない場合がある。停止理由は `capture.jsonl` の最後の `pause` 行にも残る。
 - `adb` で外部領域に作ったフォルダはアプリから読めない。`run-as` からは外部領域を読めない。合成セッションを撮影アプリへ入れる方法は未整備。

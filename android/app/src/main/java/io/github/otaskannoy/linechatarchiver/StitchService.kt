@@ -291,7 +291,7 @@ class StitchService : Service() {
         private const val NOTIFICATION_RESULT = 2
         private const val ACTION_CANCEL = "cancel"
         private const val EXTRA_SESSION_DIR = "sessionDir"
-        private const val WORK_DIR_NAME = "stitch_work"
+        internal const val WORK_DIR_NAME = "stitch_work"
         private const val PDF_MIME_TYPE = "application/pdf"
         private const val PROGRESS_INTERVAL_MS = 1_000L
         private const val COPY_BUFFER_BYTES = 1 shl 20

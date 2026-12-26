@@ -2132,3 +2132,46 @@
 | 既定ホーム解決結果が `android` のとき `null`（`unknown`）にする | 採用 | 既定ホーム未設定を `home=false` と誤認させないため |
 | `kind=popup` のコードは維持し、`handover.md` に読み方を添える | 採用 | 判別限界を文書化しておけば足り、追加の複雑さを避けられるため |
 | Qwen4（`w6:p8`）を試験実行・結果回収専用担当として採用 | 採用 | `../llm-knowledge-base` の知見どおり 1 依頼 1 試験・原本照合でコンテキスト圧縮と書き写し誤りを防げるため |
+
+## user-20261226-i24impl
+
+- 日時：2026-12-26 09:24 +09:00
+- 担当：ユーザー（Issue #24 方針 5 点承認・自律進行指示）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、実装：Claude Code / Claude Sonnet 5.6（`w6:p3`・`w6:p4`）、試験実行：OpenCode / Qwen4-35B-A3B（`w6:p8`）、独立クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）、自動レビュー：Gemini Code Assist
+- テーマ：PR #25（`2e80e4d`）の Gemini 再レビュー確定、および Issue #24（アプリ内セッション削除導線）の並列実装・検証・独立クロスレビュー完了
+- 作業識別子：v2-on-device, issue-16, issue-23, issue-24, pr-25
+- 確認した統合先のコミット：`2e80e4d`（PR #25 先頭。作業ブランチ `feat/issue-24-session-delete` をそこから分岐）
+- 前提・参照：[PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)、[Issue #24](https://github.com/otaskannoy/line-chat-archiver/issues/24)、[user-20261226-n4v2kp](#user-20261226-n4v2kp)
+- 引継ぎ：PR #25 はレビュー完了（マージ・実機再導入待ち）。Issue #24 は `feat/issue-24-session-delete` にローカルコミット済みで、push・PR 作成・GitHub Gemini review・実機確認・マージはユーザー承認待ち。
+
+### [FACT] PR #25（`2e80e4d`）の最終状態
+
+- `/gemini review` に対する Gemini Code Assist の再レビューは **指摘なし** で確定。Opus 5.6 再クロスレビュー指摘（`N-1`〜`N-6`）も解消済み。
+
+### [FACT] Issue #24 実装内容
+
+- 第 1 波（並列 2 ペイン）：
+  - `w6:p3`（Sonnet 5.6）：`SessionDeleter.kt`（パス検証・`sessions_trash/` 移動後 `Files.walkFileTree` リンク非追従削除・`purgeTrash`・`cleanDirectoryContents`・整数演算 `formatBytes`）、`SessionDeleterTest.kt`、`FramePersistence.forgetSession()` とテスト。
+  - `w6:p4`（Sonnet 5.6）：`SessionDeletePolicy.kt`（`canDelete`・`pdfInfoFor`）、`SessionDeletePolicyTest.kt`。
+- 第 2 波（`w6:p3`）：`MainActivity.kt`・`strings.xml` に行ごとの「削除」ボタン、非同期容量計算、確認ダイアログ（セッション ID・作成日時・停止理由・枚数・容量・PDF 状況・復元不可＆Downloads PDF / ZIP 残存案内）、排他ガード（`deleting` / `deletePreparing` / PDF 作成開始直後 2 秒保護）、削除後の `stitch_work` 掃除と `purgeTrash` を実装。
+- 仕様・説明追記：`android/README.md`・`docs/architecture.md` に削除仕様および Issue #16 からの段階移行方針を追記。
+
+### [FACT] 検証・独立クロスレビュー
+
+- **初回ビルド・テスト（`w6:p8` Qwen4 `/new` 後、1 分 28 秒）**：統括側で原本照合（`.exit=0`、`BUILD SUCCESSFUL in 41s`、JUnit `tests=150, failures=0, errors=0, skipped=0`）。
+- **Opus 5.6 初回クロスレビュー（`w6:p7`）**：要修正（Critical 0 / Major 1 [`M-1`: PDF 作成後の追加撮影を警告なしで `Saved` と表示] / Medium 3 [`D-1`: PDF 実在未確認、`D-2`: クラッシュ中断時の停止理由誤表示、`D-3`: 削除開始直前の再確認漏れ] / Low 6 [`L-1`〜`L-6`]）。
+- **指摘修正（`w6:p4`・`w6:p3` 並列）**：`SessionPdfInfo.Outdated`（`capture.jsonl` と `stitch_last_pdf.json` の更新時刻比較）、`openFileDescriptor` による PDF 実在確認、中断時の「⚠ 中断（停止の記録なし）」表示、`deleting = true` 直後の排他再確認、`deleting` 終了検知による一覧更新、`purgeTrash` の一覧表示後分離、「削除しています…」表示、進捗表示と排他猶予の分離、`StitchService.WORK_DIR_NAME` の `internal` 共有、`SessionDeleterTest` 補強（`1049/1050/1TB`・`delete_forgetsRecordedFrames`）。
+- **最終ビルド・テスト（`w6:p8` Qwen4 `/new` 後、1 分 30 秒）**：統括側で原本照合（`.exit=0`、`BUILD SUCCESSFUL in 40s`、JUnit **`tests=155, failures=0, errors=0, skipped=0`**）。
+- **Opus 5.6 再クロスレビュー（`w6:p7`）**：**マージ可**（Critical 0 / Major 0 / Medium 0 / Low 3 [`R-1`: 実 symlink/`PARTIAL`/移動失敗テスト未実施、`R-2`: `Outdated` に「必要なら先に ZIP 保存」文言なし、`R-3`: ファイルアプリでゴミ箱に入れた PDF が `openFileDescriptor` で開ける可能性]）。
+- **未実施・未確認**：実機確認（消してよい合成/不要セッションでの削除、ゴミ箱内 PDF の判定、1 万枚規模の所要時間、通知からの別インスタンス起動）、実シンボリックリンクを含むツリーの非追従削除テスト、Issue #24 の push・PR 作成・GitHub Gemini review。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `sessions_trash/` へ移動後に `Files.walkFileTree`（非追従）で削除 | 採用 | 途中失敗でも欠けたセッションが一覧に残らず、シンボリックリンク追跡による誤削除を防げるため |
+| `capture.jsonl` と `stitch_last_pdf.json` の更新時刻比較で `Outdated` 判定 | 採用 | 新規記録ファイルを追加せずに、PDF 作成後の追加撮影を見落とさず警告できるため |
+| `openFileDescriptor` で PDF 実在確認 | 採用 | ダウンロードから手動削除済みの PDF を「保存済み」と誤案内しないため |
+| クラッシュ中断セッションに「⚠ 中断（停止の記録なし）」と警告表示 | 採用 | `user_resume` 等を停止理由として誤表示せず、条件未達の警告を強めるため |
+| `deleting = true` 直後に状態を再確認 | 採用 | 別画面インスタンスからの同時操作による使用中フォルダ削除を防ぐため |
+| `Assume` による実シンボリックリンクのスキップテスト（`R-1`） | 不採用 | `AGENTS.md` の「テストをスキップしない」規約に反するため（未検証として開発ログに明記） |
+| `R-2`（`Outdated` 文言追記）・`R-3`（`IS_TRASHED` 確認） | 先送り | `Outdated` には既に ⚠ 警告が出ており、ゴミ箱判定は実機挙動を確認してから要否を判断する |
