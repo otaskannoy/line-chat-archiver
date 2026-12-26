@@ -46,6 +46,9 @@ internal fun formatSessionReason(reason: String?, detail: String?, noneLabel: St
         else -> "$reason ($detail)"
     }
 
+/** 別アプリ切替で停止したセッションに補足案内を表示するかどうか。 */
+internal fun shouldShowAppSwitchedHint(lastDetail: String?): Boolean = lastDetail == "app_switched"
+
 /** 初期設定の案内、撮影の操作、保存済みセッションの再開・ZIP 保存・削除を行う画面。 */
 class MainActivity : Activity() {
 
@@ -557,6 +560,10 @@ class MainActivity : Activity() {
                     ),
                 ),
             ).setLineSpacing(0f, CARD_LINE_SPACING_MULT)
+            if (shouldShowAppSwitchedHint(summary.lastDetail)) {
+                card.addText(getString(R.string.session_app_switched_hint))
+                    .setLineSpacing(0f, CARD_LINE_SPACING_MULT)
+            }
             val resume = card.addButton(R.string.resume_session) { resumeCapture(summary.dir) }
             val pdf = card.addButton(R.string.make_pdf) { startStitch(summary.dir) }
             val export = card.addButton(R.string.export_zip) { startExport(summary.dir) }

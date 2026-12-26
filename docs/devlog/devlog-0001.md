@@ -2285,3 +2285,34 @@
 ### [FACT] 導入結果
 
 - `Pixel 10 Pro` へ `app-debug.apk`（`de81767` / `546304e` と同一コード）を `adb.exe install -r` で上書き導入成功（`Success`）。
+
+## user-20261226-i23cause
+
+- 日時：2026-12-26 14:16 +09:00
+- 担当：ユーザー（Pixel 10 Pro 実機検証・A/B 切り分け・PDF 作成確認・方針承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：Issue #23 の `app_switched` 原因特定（Pixel 10 Pro 実機切り分け）・246 枚撮影＆PDF 作成成功・撮影前案内の改善
+- 作業識別子：v2-on-device, issue-16, issue-23
+- 確認した統合先のコミット：`71aa228`（`main`、PR #30 マージ済み。作業ブランチ `feat/pre-capture-guide`）
+- 前提・参照：[PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)、[user-20261226-p10ui](#user-20261226-p10ui)
+- 引継ぎ：`feat/pre-capture-guide` にローカルコミット済み。次はユーザー承認を得て push・PR 作成（必要なら Pixel 10 Pro への上書き導入）を行い、今夜以降の一晩長時間撮影（マジックサジェスト OFF 状態）で完走と `0.0001f` 暗さを確認して Issue #23 クローズを判断する。
+
+### [FACT] Pixel 10 Pro 実機切り分け結果（数値・状態のみ）
+
+- 1 回目：`0.0001f` 暗転確認（`brt=4.4858523E-4 (0.0%), nits=2.00`）。115 秒・53 枚で `pause / other / app_switched`（`fullScreen=false kind=other home=false`）。OS ログ上で Android System Intelligence によるライブ翻訳案内ウィンドウの出現を確認。
+- 2 回目（ライブ翻訳 OFF）：同じく 115 秒・53 枚で `pause / other / app_switched`（`fullScreen=false kind=other home=false`）。OS ログ上で Pixel ランチャー側の `Taskbar Overlay`（マジックサジェスト / Ambient Cue）出現を確認。
+- 3 回目（ライブ翻訳 OFF ＋ マジックサジェスト OFF）：53 枚付近を通過し 87 枚超まで `retry=0` で継続。
+- 4 回目（ライブ翻訳 ON ＋ マジックサジェスト OFF）：53 枚付近を通過し **246 枚まで異常停止なし**・`manual_stop` で一時停止、そのまま端末内 PDF 作成に成功。ライブ翻訳は 1 回目に OS ログ上で停止要因となった事実がある一方、4 回目の ON 状態では出現せず条件依存と確認。
+- 自動判定の可否確認：公開 API にはマジックサジェスト／ライブ翻訳の ON/OFF 取得手段なし（`Settings.Secure` 上に非公開キーは見られるが、一般アプリからの読取保証・OS 更新互換性がなく「非公開 API 不使用」方針に反する）。
+
+### [FACT] 変更と検証
+
+- 変更：`strings.xml`（撮影前設定見出し・短縮/詳細案内・開始/再開オーバーレイ文言の更新、`session_app_switched_hint` 追加）、`MainActivity.kt`（`shouldShowAppSwitchedHint` 追加・カード補足表示）、`SessionReasonFormatTest.kt`（単体テスト 1 件追加）、`android/README.md`、`docs/architecture.md`。
+- ビルド・単体テスト（Windows 側 `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon`）：`BUILD SUCCESSFUL in 30s`、JUnit `files=14 tests=156 failures=0 errors=0 skipped=0`。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| 非公開キーによるマジックサジェスト自動判定 | 不採用 | 非公開 API 不使用方針および OS 更新耐性のため |
+| 標準運用を「サイレントモード（通信 ON）＋マジックサジェスト OFF（必要に応じライブ翻訳も OFF）」とし、機内モードは標準推奨にしない | 採用 | 過去写真・スタンプの読み込み抜け防止と着信例外の両立のため |
+| 撮影前案内・開始/再開オーバーレイ・`app_switched` 停止カードへチェック文言を追記 | 採用 | 公開 API のみでオフ忘れと停止原因の気付きを支援するため |
