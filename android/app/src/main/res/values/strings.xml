@@ -134,6 +134,48 @@
     <string name="stitch_share">PDF を共有</string>
     <string name="stitch_open_failed">PDF を開けませんでした。ファイルが移動・削除されていないか確認してください。</string>
 
+    <string name="stitch_needs_adjustment">つながらない継ぎ目が %1$d 件あります。確認・調整してから PDF を作成できます。</string>
+    <string name="stitch_adjust">継ぎ目を確認・調整する</string>
+    <string name="seam_title">継ぎ目の確認・調整</string>
+    <string name="seam_loading">読み込み中…</string>
+    <string name="seam_position">つながらない継ぎ目 %1$d / %2$d（フレーム %3$d → %4$d）</string>
+    <string name="seam_selected">この箇所の選択: dy=%1$d</string>
+    <string name="seam_unselected">この箇所の選択: 未選択</string>
+    <string name="seam_candidate">候補 %1$d</string>
+    <string name="seam_duplicate_warning">⚠ dy=0 は「同じ画面」とみなして下の画面を使いません。会話が抜ける恐れがあるため、上下の比較画像を確認してください。</string>
+    <string name="seam_use_candidate">この候補を使う（dy=%1$d）</string>
+    <string name="seam_candidate_selected">✓ 選択中（dy=%1$d）</string>
+    <string name="seam_no_candidates">候補はありません。下の手動調整で指定してください。</string>
+    <string name="seam_compare">参考: 上の画面の下端と、下の画面を並べた画像</string>
+    <string name="seam_manual">手動調整: dy（上の画面から下の画面までのスクロール量、0〜%1$d px）</string>
+    <string name="seam_dy_invalid">0〜%1$d の整数を入力してください</string>
+    <string name="seam_preview">この dy でつなぎを確認</string>
+    <string name="seam_preview_running">確認画像を作成中…</string>
+    <string name="seam_preview_shown">dy=%1$d でつないだ画像（左右端の赤い印が切り替え位置）</string>
+    <string name="seam_preview_shown_duplicate">⚠ dy=0（同じ画面とみなし、下の画面を使いません）</string>
+    <string name="seam_preview_failed">確認画像を作成できませんでした。</string>
+    <string name="seam_image_description">継ぎ目の確認画像</string>
+    <string name="seam_adopt">この dy を採用する</string>
+    <string name="seam_previous">前の箇所</string>
+    <string name="seam_next">次の箇所</string>
+    <string name="seam_save_and_create">調整を保存して PDF を作成</string>
+    <string name="seam_create_unjoined">未結合のまま PDF を作る</string>
+    <string name="seam_unjoined_confirm">つながらない箇所に赤い帯を入れて PDF を作成しますか？</string>
+    <string name="seam_unjoined_confirm_partial">選択済みの %1$d 件を反映し、残り %2$d 件に赤い帯を入れて PDF を作成しますか？</string>
+    <string name="seam_unjoined_ok">PDF を作る</string>
+    <string name="seam_unjoined_cancel">キャンセル</string>
+    <string name="seam_reset_adjustments">継ぎ目の調整をやり直す</string>
+    <string name="seam_reset_confirm">保存済みの継ぎ目調整（adjustments.json）を削除しますか？\n照合キャッシュは残るため、次の「PDF にする」ですぐ調整をやり直せます。</string>
+    <string name="seam_reset_ok">調整を消す</string>
+    <string name="seam_reset_done">継ぎ目の調整を消しました。もう一度「PDF にする」を押してください。</string>
+    <string name="seam_reset_failed">継ぎ目の調整を消せませんでした。</string>
+    <string name="seam_reason">アプリの画面で指定</string>
+    <string name="seam_save_failed">調整内容を保存できませんでした: %1$s</string>
+    <string name="seam_busy">撮影中・PDF 作成中は実行できません。終わってからやり直してください。</string>
+    <string name="seam_session_missing">対象のセッションが見つかりません。</string>
+    <string name="seam_report_missing">確認結果を読み込めませんでした。もう一度「PDF にする」を実行してください。</string>
+    <string name="seam_none">調整が必要な継ぎ目はありません。</string>
+
     <string name="overlay_roi_start_message">LINE で撮影したいトーク画面を開いてから\n「範囲を調整」を押してください\n（サイレントモード ON・マジックサジェスト OFF 推奨）</string>
     <string name="overlay_adjust_roi">範囲を調整</string>
     <string name="overlay_resume_message">LINE で続きのトーク画面を開いてから\n「再開」を押してください\n（サイレントモード ON・マジックサジェスト OFF 推奨）</string>

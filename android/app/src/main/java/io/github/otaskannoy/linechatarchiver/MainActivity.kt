@@ -49,6 +49,28 @@ internal fun formatSessionReason(reason: String?, detail: String?, noneLabel: St
 /** 別アプリ切替で停止したセッションに補足案内を表示するかどうか。 */
 internal fun shouldShowAppSwitchedHint(lastDetail: String?): Boolean = lastDetail == "app_switched"
 
+/**
+ * PDF 作成の開始直後は、サービス一覧にまだ現れないことがある。その間も作成中とみなすための記録。
+ * 画面をまたいで使う。
+ */
+internal object StitchStartGrace {
+    private const val GRACE_MS = 2_000L
+
+    @Volatile
+    private var untilMs = 0L
+
+    val isStarting: Boolean
+        get() = SystemClock.elapsedRealtime() < untilMs
+
+    fun mark() {
+        untilMs = SystemClock.elapsedRealtime() + GRACE_MS
+    }
+
+    fun clear() {
+        untilMs = 0L
+    }
+}
+
 /** 初期設定の案内、撮影の操作、保存済みセッションの再開・ZIP 保存・削除を行う画面。 */
 class MainActivity : Activity() {
 
@@ -70,6 +92,7 @@ class MainActivity : Activity() {
     private lateinit var sessionList: LinearLayout
     private lateinit var stitchStatusView: TextView
     private lateinit var stitchCancelButton: Button
+    private lateinit var stitchAdjustButton: Button
     private lateinit var lastPdfView: TextView
     private lateinit var stitchOpenButton: Button
     private lateinit var stitchShareButton: Button
@@ -80,6 +103,7 @@ class MainActivity : Activity() {
         val exportButton: Button,
         val pdfButton: Button,
         val deleteButton: Button,
+        val resetButton: Button? = null,
     )
 
     /** 削除確認の表示に使う、バックグラウンドで調べた内容。 */
@@ -191,6 +215,8 @@ class MainActivity : Activity() {
         stitchCancelButton = column.addButton(R.string.stitch_cancel) {
             if (StitchService.isRunning(this)) startService(StitchService.cancelIntent(this))
         }
+        stitchAdjustButton = column.addButton(R.string.stitch_adjust) { openSeamAdjust() }
+        stitchAdjustButton.visibility = View.GONE
         lastPdfView = column.addText()
         stitchOpenButton = column.addButton(R.string.stitch_open) {
             stitchedPdf?.let { openPdf(StitchService.openIntent(it)) }
@@ -457,6 +483,7 @@ class MainActivity : Activity() {
             row.resumeButton.isEnabled = service != null && idle
             row.exportButton.isEnabled = row.summary.isPaused && idle
             row.pdfButton.isEnabled = row.summary.isPaused && idle && StitchService.isSupported
+            row.resetButton?.isEnabled = idle
             // 中断したままのセッションも削除できる
             row.deleteButton.isEnabled = SessionDeletePolicy.canDelete(
                 state,
@@ -566,9 +593,24 @@ class MainActivity : Activity() {
             }
             val resume = card.addButton(R.string.resume_session) { resumeCapture(summary.dir) }
             val pdf = card.addButton(R.string.make_pdf) { startStitch(summary.dir) }
+            val hasAdjustments = try {
+                File(
+                    SeamAdjustmentStore.sessionWorkDir(filesDir, summary.sessionId),
+                    SeamAdjustmentStore.ADJUSTMENTS_FILE,
+                ).exists()
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+            val reset = if (hasAdjustments) {
+                card.addButton(R.string.seam_reset_adjustments) {
+                    confirmResetAdjustments(summary.sessionId)
+                }
+            } else {
+                null
+            }
             val export = card.addButton(R.string.export_zip) { startExport(summary.dir) }
             val delete = card.addButton(R.string.delete_session) { confirmDelete(summary) }
-            sessionRows.add(SessionRow(summary, resume, export, pdf, delete))
+            sessionRows.add(SessionRow(summary, resume, export, pdf, delete, reset))
         }
         refreshCaptureControls()
     }
@@ -579,7 +621,7 @@ class MainActivity : Activity() {
     private fun canStartDelete(): Boolean =
         SessionDeletePolicy.canDelete(
             CaptureAccessibilityService.instance?.captureState,
-            StitchService.isRunning(this) || isStitchStarting(),
+            StitchService.isRunning(this) || StitchStartGrace.isStarting,
             exportPreparing || pendingExport != null || exportWriting,
             deleting,
         )
@@ -687,6 +729,7 @@ class MainActivity : Activity() {
         val root = sessionsRootDir()
         val trash = trashDir()
         val workDir = File(filesDir, StitchService.WORK_DIR_NAME)
+        val appFilesDir = filesDir
         val stitchRunningAtStart = StitchService.isRunning(this)
         val appContext = applicationContext
         // タスクが始まって deleting が立つまでの間も、撮影などを始めさせない
@@ -702,18 +745,20 @@ class MainActivity : Activity() {
                 val busy =
                     (state != null && state != CaptureState.IDLE && state != CaptureState.PAUSED) ||
                         StitchService.isRunning(appContext) ||
-                        isStitchStarting() ||
+                        StitchStartGrace.isStarting ||
                         exportWriting
                 if (busy) {
                     null to true
                 } else {
                     val result = SessionDeleter.delete(root, summary.dir, trash)
                     val workCleaned =
-                        if (result == DeleteResult.DELETED &&
+                        if ((result == DeleteResult.DELETED || result == DeleteResult.PARTIAL) &&
                             !stitchRunningAtStart &&
                             !StitchService.isRunning(appContext)
                         ) {
-                            SessionDeleter.cleanDirectoryContents(workDir)
+                            // 片方が失敗しても、もう片方は掃除する
+                            val cleanedWork = SessionDeleter.cleanDirectoryContents(workDir)
+                            removeSeamData(appFilesDir, summary.dir.name) && cleanedWork
                         } else {
                             true
                         }
@@ -744,6 +789,53 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 保存済みの継ぎ目調整（破損時も含む）だけを消し、照合キャッシュは残す。 */
+    private fun confirmResetAdjustments(sessionId: String) {
+        if (isCaptureEngaged() || isExportBusy() || StitchService.isRunning(this) || StitchStartGrace.isStarting) {
+            toast(getString(R.string.seam_busy))
+            return
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setMessage(R.string.seam_reset_confirm)
+            .setPositiveButton(R.string.seam_reset_ok) { _, _ ->
+                try {
+                    val file = File(
+                        SeamAdjustmentStore.sessionWorkDir(filesDir, sessionId),
+                        SeamAdjustmentStore.ADJUSTMENTS_FILE,
+                    )
+                    if (!file.exists() || file.delete()) {
+                        val statusFile = StitchStatus.file(filesDir)
+                        val current = StitchStatus.read(statusFile)
+                        if (current?.sessionId == sessionId || current?.state == StitchState.FAILED) {
+                            statusFile.delete()
+                            refreshStitchStatus()
+                        }
+                        toast(getString(R.string.seam_reset_done))
+                        refreshSessions()
+                    } else {
+                        toast(getString(R.string.seam_reset_failed))
+                    }
+                } catch (_: IllegalArgumentException) {
+                    toast(getString(R.string.seam_reset_failed))
+                }
+            }
+            .setNegativeButton(R.string.seam_unjoined_cancel, null)
+            .show()
+        styleDialogMessage(dialog)
+    }
+
+    /** 削除したセッションの照合結果・確認画像・調整内容と、調整の案内を消す。 */
+    private fun removeSeamData(appFilesDir: File, sessionId: String): Boolean {
+        val statusFile = StitchStatus.file(appFilesDir)
+        if (StitchStatus.read(statusFile)?.sessionId == sessionId) statusFile.delete()
+        return try {
+            val dir = SeamAdjustmentStore.sessionWorkDir(appFilesDir, sessionId)
+            SessionDeleter.cleanDirectoryContents(dir) && (dir.delete() || !dir.exists())
+        } catch (e: IllegalArgumentException) {
+            false
+        }
+    }
+
     // ---- 端末内での PDF 作成 ----
 
     private fun startStitch(sessionDir: File) {
@@ -756,23 +848,28 @@ class MainActivity : Activity() {
         StitchStatus.file(filesDir).delete()
         try {
             StitchService.start(this, sessionDir)
-            // 開始直後はサービス一覧にまだ現れないことがあるため、少しの間は作成中とみなす
-            stitchStartingUntilMs = SystemClock.elapsedRealtime() + STITCH_START_GRACE_MS
+            StitchStartGrace.mark()
         } catch (e: IllegalStateException) {
-            stitchStartingUntilMs = 0L
+            StitchStartGrace.clear()
             toast(getString(R.string.stitch_failed, e.javaClass.simpleName))
         }
         refreshStitchStatus()
         refreshCaptureControls()
     }
 
-    private fun isStitchStarting(): Boolean = SystemClock.elapsedRealtime() < stitchStartingUntilMs
+    private fun openSeamAdjust() {
+        if (isCaptureEngaged() || isExportBusy() || StitchService.isRunning(this)) return
+        val status = StitchStatus.read(StitchStatus.file(filesDir)) ?: return
+        val sessionDir = status.sessionDir ?: return
+        val sessionId = status.sessionId ?: return
+        SeamAdjustActivity.start(this, File(sessionDir), sessionId)
+    }
 
     private fun refreshStitchStatus() {
         // 終了直後に古い状態を読まないよう、動作中かどうかを先に調べる
         val isRunning = StitchService.isRunning(this)
         // 排他には開始直後も含めるが、表示は実際の動作中だけにする
-        stitching = isRunning || isStitchStarting()
+        stitching = isRunning || StitchStartGrace.isStarting
         val status = StitchStatus.read(StitchStatus.file(filesDir))
         val lastPdf = StitchStatus.read(StitchStatus.lastPdfFile(filesDir))
         stitchedPdf = lastPdf?.pdfUri?.let(Uri::parse)
@@ -786,6 +883,9 @@ class MainActivity : Activity() {
             },
         )
         stitchCancelButton.visibility = if (isRunning) View.VISIBLE else View.GONE
+        val needsAdjustment = !isRunning && status?.state == StitchState.NEEDS_ADJUSTMENT &&
+            status.sessionDir != null && status.sessionId != null
+        stitchAdjustButton.visibility = if (needsAdjustment) View.VISIBLE else View.GONE
         val resultVisibility = if (stitchedPdf != null) View.VISIBLE else View.GONE
         lastPdfView.setTextIfChanged(getString(R.string.stitch_last_pdf, lastPdf?.fileName.orEmpty()))
         lastPdfView.visibility = resultVisibility
@@ -1156,11 +1256,6 @@ class MainActivity : Activity() {
         /** セッションの削除中。画面が作り直されても他の操作を始めさせないよう、インスタンス外に持つ。 */
         @Volatile
         var deleting = false
-
-        /** この時刻（`elapsedRealtime`）までは PDF 作成の開始中とみなす。 */
-        @Volatile
-        var stitchStartingUntilMs = 0L
-        const val STITCH_START_GRACE_MS = 2_000L
 
         const val TEXT_COLOR_PRIMARY = 0xFF111111.toInt()
         const val CARD_FILL_COLOR = 0xFFF6F6F6.toInt()

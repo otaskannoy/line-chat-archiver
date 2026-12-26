@@ -32,6 +32,10 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SeamAdjustActivity"
+            android:exported="false" />
+
         <service
             android:name=".CaptureAccessibilityService"
             android:exported="false"

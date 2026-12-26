@@ -2416,3 +2416,44 @@
 | PC ツールに「チェックだけ実行」と「照合結果の再利用」を先に加え、使い勝手を確かめてからスマホアプリに選択画面を付ける順番で計画する | 採用（計画のみ） | 作業量が少なく、照合処理は共通なのでスマホ版の土台になるため |
 | スマホアプリの選択画面から先に作る | 先送り | 選択画面と照合結果の保存・再開が必要で作業量が多いため。第 1 段階の結果で判断する |
 | 固定の壁紙を除く照合 | 先送り（別に検証） | 有効と確認できたのは 1 か所だけで、ほかの継ぎ目への影響が不明なため |
+
+## user-20261226-i35impl
+
+- 日時：2026-12-26 23:25 +09:00
+- 担当：ユーザー（Issue #23 クローズ承認・Issue #35 第 1/2 段階自律実装指示）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、並列実装：Claude Code / Claude Sonnet 5.6（`w6:p3`・`w6:p4`）、独立クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）
+- テーマ：Issue #23 クローズおよび Issue #35 第 1 段階（`stitcher/`）・第 2 段階（`android/`）の実装・テスト・独立クロスレビュー
+- 作業識別子：v2-on-device, issue-16, issue-23, issue-35
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[Issue #35](https://github.com/otaskannoy/line-chat-archiver/issues/35)、[Issue #23](https://github.com/otaskannoy/line-chat-archiver/issues/23)、[user-20261226-q8c4hv](#user-20261226-q8c4hv)
+- 引継ぎ：`feat/issue-35-precheck-cache` に第 1 段階（`1ebabd1`）と第 2 段階（本セッション）をローカルコミット済み。次はユーザー承認を得て push・PR 作成（自動レビュー確認）と実機への APK 上書き導入・調整画面の目視確認へ進む。
+
+### [FACT] Issue #23 クローズ
+
+- ユーザーより「画面が明るい件は解決」との報告およびクローズ承認を受領。PR #25（`DIM_BRIGHTNESS=0.0001f`・診断ログ）、PR #31（撮影前案内）、5,131 枚撮影完走をもって完了コメント投稿のうえ Issue #23 をクローズ済み（`state: closed` / `completed`）。1,659 枚目後の `crash_recovery` は別現象として未調査のまま追跡。
+
+### [FACT] Issue #35 第 1 段階（`stitcher/`、コミット `1ebabd1`）
+
+- 実装：`match_cache.py`（SHA-256 `fingerprint`・`entriesSha256`・原子的保存）、`assembler.py`（`match_cache` 引数・`candidate_preview_filename`・`expected_preview_filenames`・`include_candidate_stitched`）、`cli.py`（`--check-only`・`--match-cache`・条件付き `-o`）。
+- Opus 5.6 クロスレビュー（`w6:p7`）：条件付き可（Critical 0 / Major 0 / Medium 4 [`M-1`〜`M-4`] / Low 6 [`L-1`〜`L-6`]）。`M-1`〜`M-4`・`L-1`〜`L-4`・`L-6` を反映。
+- 修正時の発見：`overlap.py` の `step` モードでは最下部付近の探索で負の `candidates.dy` が正当に入るため、`candidates.dy` の検証は `abs(dy) < roi_height` とし、確定 `result.dy` のみ `step` で `>= 0` とした。
+- 検証（WSL2 `.venv`）：修正後 4 ファイル `241 passed in 27.10s`、`test_regression.py` `29 passed`、他 8 ファイル `410 passed`（計 `680 passed, 0 failed, 0 skipped`）。
+
+### [FACT] Issue #35 第 2 段階（`android/`）
+
+- 実装：`stitch_job.py`（`run_with_mode`、`check_then_pdf` / `pdf_allow_unjoined`）、`SeamAdjustmentStore.kt`（v0.2 形式 `adjustments.json` 原子的保存・`fd.sync()`・パス検証・`rank` 計算）、`StitchStatus.kt`（`NEEDS_ADJUSTMENT`、`sessionId`/`sessionDir`）、`StitchService.kt`（2 段階実行・`DONE` かつ未結合 0 件時の `seams/` 掃除）、`SeamPreviewRenderer.kt`（手動 `dy` プレビュー描画・非追従検証・`recycle()`）、`SeamAdjustActivity.kt`（候補画像選択・手動 `dy` 調整・回転復元・部分保存）、`MainActivity.kt`（調整起動・`adjustments.json` リセットボタン・削除時 `PARTIAL` 含む掃除）、`strings.xml`、`AndroidManifest.xml`。
+- Opus 5.6 クロスレビュー（`w6:p7`）：条件付き可（Critical 0 / Major 1 [`J-1`] / Medium 3 [`M-1`〜`M-3`] / Low 8 [`L-1`〜`L-8`]、第 1 段階修正分 8 件はすべて「対応済み」確認）。
+  - 対応済み：`J-1`（調整リセットボタン＋確認ダイアログ、破損時復旧兼用）、`M-1`（`FileOutputStream` + `fd.sync()`）、`M-2`（一部選択時の保存確認＋反映）、`M-3`（`dy=0` 警告＋上下比較画像表示＋手動初期値 `dy>0` 優先）、`L-1`（2 回目 `match` 進捗を 80% 維持）、`L-2`（`sessionDir.isDirectory`・`StitchStartGrace.isStarting` 検査）、`L-3`（`PARTIAL` 時も `removeSeamData()`）、`L-5`（`capture.jsonl` 早期終了）、`L-7`（未使用 `run()` 削除）、`L-8`（`stitcher/tests/test_stitch_job.py` 追加）。
+- 検証：
+  - Python（WSL2 `.venv`）：`test_stitch_job.py`・`test_match_cache.py`・`test_check_only_and_cache.py` → **`116 passed in 9.22s`**（第 1・第 2 段階テスト合計 `684 passed, 0 failed, 0 skipped`）。
+  - Android（Windows 側 `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon`）：**`BUILD SUCCESSFUL in 30s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows 環境の symlink 作成権限不足による `writeAdjustmentsRejectsSymbolicLink`）。
+  - 実機での調整画面・通知・2 段階実行の目視確認は未実施。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| 照合キャッシュを元セッション外の出力フォルダ（Android は `filesDir/stitch_sessions/<sessionId>/`）へ保存し、`fingerprint`＋`entriesSha256` で検証 | 採用 | 元データ不変の原則を守りつつ、入力・設定・環境変更や破損による誤再利用を確実に防ぐため |
+| スマホ側の `adjustments.json` を `filesDir/stitch_sessions/<sessionId>/` に置き、`ZipExporter` には含めない | 採用 | 元セッションを完全に読み取り専用に保つため（必要になれば別途エクスポート対応を検討） |
+| 第 1 段階での照合並列化 | 先送り | 18 並列時に 1 組あたりが大きく遅くなった記録があるため。まずキャッシュ再利用で補正後の再照合をなくす |
+| 照合途中の定期キャッシュ保存（第 2 段階レビュー `L-4`） | 先送り | 強制終了対策は `G5`（途中からの再開）とあわせて設計する |
+| 画面回転時の未採用 `EditText` 入力値復元（`L-6`） | 先送り | 採用済み選択・表示位置は復元済み。実機操作で不便があれば対応する |

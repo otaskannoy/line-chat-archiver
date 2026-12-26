@@ -34,6 +34,7 @@ import org.json.JSONObject
  *
  * メモリ不足や異常終了で撮影サービスを巻き込まないよう、別プロセス `:stitch` で動く。
  * セッションは読み取るだけで、途中の生成物はアプリ専用領域の `stitch_work/` に置いて最後に消す。
+ * 照合結果と継ぎ目の調整内容は、再実行で使えるよう `stitch_sessions/<sessionId>/` に残す（Issue #35）。
  */
 class StitchService : Service() {
 
@@ -82,8 +83,11 @@ class StitchService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        val mode = intent?.getStringExtra(EXTRA_MODE)
+            ?.takeIf { it == MODE_PDF_ALLOW_UNJOINED }
+            ?: MODE_CHECK_THEN_PDF
         notifications.cancel(NOTIFICATION_RESULT)
-        worker = thread(name = "stitch") { runJob(sessionDir) }
+        worker = thread(name = "stitch") { runJob(sessionDir, mode) }
         return START_NOT_STICKY
     }
 
@@ -101,7 +105,7 @@ class StitchService : Service() {
         super.onDestroy()
     }
 
-    private fun runJob(sessionDir: File) {
+    private fun runJob(sessionDir: File, mode: String) {
         val workDir = File(filesDir, WORK_DIR_NAME)
         val wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LineChatArchiver:stitch")
@@ -110,7 +114,7 @@ class StitchService : Service() {
             saveStatus(StitchStatus(StitchState.RUNNING))
             workDir.deleteRecursively()
             if (!workDir.mkdirs()) throw IOException("cannot create work directory")
-            stitch(sessionDir, workDir)
+            stitch(sessionDir, workDir, mode)
         } catch (e: Exception) {
             // 例外の文面にはパスが入りうるため、種類だけを残す
             Log.e(TAG, "Stitching failed: ${e.javaClass.simpleName}")
@@ -130,22 +134,42 @@ class StitchService : Service() {
         }
     }
 
-    private fun stitch(sessionDir: File, workDir: File): StitchStatus {
+    private fun stitch(sessionDir: File, workDir: File, mode: String): StitchStatus {
         val parent = sessionDir.parentFile
         val paused = parent != null &&
             FramePersistence.listSessions(parent).any { it.dir.name == sessionDir.name && it.isPaused }
         check(paused) { "session is not paused" }
 
         if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
+        val sessionWorkDir = SeamAdjustmentStore.sessionWorkDir(filesDir, sessionDir.name)
         val json = JSONObject(
             Python.getInstance().getModule("stitch_job")
-                .callAttr("run", sessionDir.path, File(workDir, "output.pdf").path, Listener())
+                .callAttr(
+                    "run_with_mode",
+                    sessionDir.path,
+                    File(workDir, "output.pdf").path,
+                    sessionWorkDir.path,
+                    mode,
+                    Listener(),
+                )
                 .toString(),
         )
         return when (json.getString("result")) {
             "cancelled" -> stoppedStatus()
+            "needs_adjustment" -> StitchStatus(
+                StitchState.NEEDS_ADJUSTMENT,
+                sessionId = sessionDir.name,
+                sessionDir = sessionDir.path,
+                failedSeams = json.getInt("failed"),
+            )
             "ok" -> {
                 val failed = json.getInt("failed")
+                if (failed == 0) {
+                    // 確認用の画像だけを消す。照合結果と調整内容は次の作成で使う
+                    SessionDeleter.cleanDirectoryContents(
+                        File(sessionWorkDir, SeamAdjustmentStore.SEAMS_DIR_NAME),
+                    )
+                }
                 val name = StitchStatus.pdfFileName(sessionDir.name, failed)
                 val uri = saveToDownloads(File(json.getString("pdf")), name)
                 if (uri == null) {
@@ -291,6 +315,11 @@ class StitchService : Service() {
         private const val NOTIFICATION_RESULT = 2
         private const val ACTION_CANCEL = "cancel"
         private const val EXTRA_SESSION_DIR = "sessionDir"
+        private const val EXTRA_MODE = "mode"
+        /** 継ぎ目を先に確かめ、すべてつながるときだけ PDF を作る。 */
+        const val MODE_CHECK_THEN_PDF = "check_then_pdf"
+        /** つながらない箇所に区切り帯を入れて PDF を作る。 */
+        const val MODE_PDF_ALLOW_UNJOINED = "pdf_allow_unjoined"
         internal const val WORK_DIR_NAME = "stitch_work"
         private const val PDF_MIME_TYPE = "application/pdf"
         private const val PROGRESS_INTERVAL_MS = 1_000L
@@ -301,9 +330,11 @@ class StitchService : Service() {
         val isSupported: Boolean
             get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
-        fun start(context: Context, sessionDir: File) {
+        fun start(context: Context, sessionDir: File, mode: String = MODE_CHECK_THEN_PDF) {
             context.startForegroundService(
-                Intent(context, StitchService::class.java).putExtra(EXTRA_SESSION_DIR, sessionDir.path),
+                Intent(context, StitchService::class.java)
+                    .putExtra(EXTRA_SESSION_DIR, sessionDir.path)
+                    .putExtra(EXTRA_MODE, mode),
             )
         }
 
@@ -341,6 +372,8 @@ class StitchService : Service() {
                     context.getString(R.string.stitch_done_unjoined, status.pages, status.failedSeams)
                 }
             StitchState.CANCELLED, StitchState.FAILED -> status.message
+            StitchState.NEEDS_ADJUSTMENT ->
+                context.getString(R.string.stitch_needs_adjustment, status.failedSeams)
         }
     }
 }

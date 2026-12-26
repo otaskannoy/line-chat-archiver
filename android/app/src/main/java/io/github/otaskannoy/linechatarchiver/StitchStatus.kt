@@ -5,12 +5,13 @@ import java.io.IOException
 import org.json.JSONException
 import org.json.JSONObject
 
-enum class StitchState { RUNNING, DONE, CANCELLED, FAILED }
+enum class StitchState { RUNNING, DONE, CANCELLED, FAILED, NEEDS_ADJUSTMENT }
 
 /**
  * 結合の状態。結合は別プロセス（`:stitch`）で動くため、ファイルで画面へ伝える。
  *
- * [failedSeams] は結合できなかった継ぎ目の数。1 以上なら PDF に区切り帯が入っている。
+ * [failedSeams] は結合できなかった継ぎ目の数。[StitchState.DONE] で 1 以上なら PDF に区切り帯が入っている。
+ * [sessionId] と [sessionDir] は、継ぎ目の調整が必要なとき（[StitchState.NEEDS_ADJUSTMENT]）の対象。
  */
 data class StitchStatus(
     val state: StitchState,
@@ -22,6 +23,8 @@ data class StitchStatus(
     val pages: Int = 0,
     val failedSeams: Int = 0,
     val message: String = "",
+    val sessionId: String? = null,
+    val sessionDir: String? = null,
 ) {
     /** 全体の進み具合（%）。照合を 0〜80、PDF 作成を 80〜100 とみなす。 */
     val percent: Int
@@ -44,6 +47,8 @@ data class StitchStatus(
         .put("pages", pages)
         .put("failedSeams", failedSeams)
         .put("message", message)
+        .putOpt("sessionId", sessionId)
+        .putOpt("sessionDir", sessionDir)
         .toString()
 
     companion object {
@@ -64,6 +69,8 @@ data class StitchStatus(
                     pages = json.optInt("pages"),
                     failedSeams = json.optInt("failedSeams"),
                     message = json.optString("message"),
+                    sessionId = json.optString("sessionId").ifEmpty { null },
+                    sessionDir = json.optString("sessionDir").ifEmpty { null },
                 )
             } catch (e: JSONException) {
                 null
