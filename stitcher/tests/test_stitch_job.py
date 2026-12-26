@@ -178,3 +178,25 @@ def test_cancel_invalid_mode_and_corrupt_adjustments(
         stitch_job.run_with_mode(str(source), str(pdf), str(work), "check_then_pdf", _Listener())
     )
     assert corrupt["result"] == "error"
+
+
+def test_corrupt_report_returns_error_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stitch_job = _load_stitch_job(monkeypatch)
+    source = generate_synthetic_session(tmp_path / "in", FAILING)
+    work = tmp_path / "session_work"
+    pdf = tmp_path / "stitch_work" / "output.pdf"
+
+    def fake_main(argv: list[str], *, progress=None) -> int:
+        report_idx = argv.index("--report") + 1
+        Path(argv[report_idx]).write_text("{broken", encoding="utf-8")
+        return 1
+
+    monkeypatch.setattr(stitch_job, "main", fake_main)
+    result = json.loads(
+        stitch_job.run_with_mode(str(source), str(pdf), str(work), "check_then_pdf", _Listener())
+    )
+    assert result["result"] == "error"
+    assert "JSONDecodeError" in result["message"]
+

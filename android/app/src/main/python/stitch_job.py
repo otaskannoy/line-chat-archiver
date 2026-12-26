@@ -82,10 +82,15 @@ def run_with_mode(
                     progress=progress,
                 )
                 if code == 1:
-                    summary = json.loads(check_report.read_text(encoding="utf-8"))["summary"]
-                    return json.dumps(
-                        {"result": "needs_adjustment", "failed": int(summary["failedCount"])}
-                    )
+                    try:
+                        summary = json.loads(check_report.read_text(encoding="utf-8"))["summary"]
+                        return json.dumps(
+                            {"result": "needs_adjustment", "failed": int(summary["failedCount"])}
+                        )
+                    except (OSError, ValueError, KeyError, TypeError) as exception:
+                        return json.dumps(
+                            {"result": "error", "message": f"failed to read report: {type(exception).__name__}"}
+                        )
                 if code != 0:
                     return error()
             # 事前チェックの照合結果はキャッシュから再利用する
@@ -97,13 +102,20 @@ def run_with_mode(
         return json.dumps({"result": "cancelled"})
     if code not in (0, 1):
         return error()
-    summary = json.loads(pdf_report.read_text(encoding="utf-8"))["summary"]
+    try:
+        summary = json.loads(pdf_report.read_text(encoding="utf-8"))["summary"]
+        pages = int(summary["pageCount"])
+        failed = int(summary["failedCount"])
+    except (OSError, ValueError, KeyError, TypeError) as exception:
+        return json.dumps(
+            {"result": "error", "message": f"failed to read report: {type(exception).__name__}"}
+        )
     pdf = output if code == 0 else output.with_name(f"{output.stem}.draft.pdf")
     return json.dumps(
         {
             "result": "ok",
             "pdf": str(pdf),
-            "pages": summary["pageCount"],
-            "failed": summary["failedCount"],
+            "pages": pages,
+            "failed": failed,
         }
     )

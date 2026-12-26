@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
@@ -78,6 +79,7 @@ class SeamAdjustActivity : Activity() {
 
     override fun onDestroy() {
         ioExecutor.shutdownNow()
+        releaseImageViews(content)
         super.onDestroy()
     }
 
@@ -167,6 +169,7 @@ class SeamAdjustActivity : Activity() {
         seamGeneration++
         previewGeneration++
         candidateViews.clear()
+        releaseImageViews(content)
         content.removeAllViews()
 
         content.addText(
@@ -261,15 +264,18 @@ class SeamAdjustActivity : Activity() {
 
     private fun renderPreview(seam: FailedSeam, dy: Int, image: ImageView, status: TextView) {
         val generation = ++previewGeneration
-        image.setImageDrawable(null)
+        releaseImageView(image)
         image.visibility = View.GONE
         status.setText(R.string.seam_preview_running)
         val dir = sessionDir
         runInBackground({
             SeamPreviewRenderer.renderPreview(dir, seam.fromIndex, seam.toIndex, dy)
         }) { result ->
-            if (generation != previewGeneration) return@runInBackground
             val bitmap = result.getOrNull()
+            if (generation != previewGeneration) {
+                bitmap?.takeUnless { it.isRecycled }?.recycle()
+                return@runInBackground
+            }
             if (bitmap == null) {
                 status.setText(R.string.seam_preview_failed)
                 return@runInBackground
@@ -399,7 +405,29 @@ class SeamAdjustActivity : Activity() {
         ioExecutor.execute {
             val result = runCatching(work)
             runOnUiThread {
-                if (!isDestroyed && !isFinishing) onDone(result)
+                if (!isDestroyed && !isFinishing) {
+                    onDone(result)
+                } else {
+                    (result.getOrNull() as? Bitmap)?.takeUnless { it.isRecycled }?.recycle()
+                }
+            }
+        }
+    }
+
+    private fun releaseImageView(image: ImageView) {
+        val drawable = image.drawable
+        image.setImageDrawable(null)
+        if (drawable is BitmapDrawable) {
+            drawable.bitmap?.takeUnless { it.isRecycled }?.recycle()
+        }
+    }
+
+    private fun releaseImageViews(view: View) {
+        if (view is ImageView) {
+            releaseImageView(view)
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                releaseImageViews(view.getChildAt(i))
             }
         }
     }
@@ -450,8 +478,12 @@ class SeamAdjustActivity : Activity() {
         val image = addImage()
         val generation = seamGeneration
         runInBackground({ decodePreview(file) }) { result ->
-            if (generation != seamGeneration) return@runInBackground
-            val bitmap = result.getOrNull() ?: return@runInBackground
+            val bitmap = result.getOrNull()
+            if (generation != seamGeneration) {
+                bitmap?.takeUnless { it.isRecycled }?.recycle()
+                return@runInBackground
+            }
+            if (bitmap == null) return@runInBackground
             image.setImageBitmap(bitmap)
             image.visibility = View.VISIBLE
         }

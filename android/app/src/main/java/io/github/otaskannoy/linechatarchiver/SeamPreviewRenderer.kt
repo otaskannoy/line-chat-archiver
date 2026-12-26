@@ -71,7 +71,7 @@ object SeamPreviewRenderer {
             output = Bitmap.createBitmap(
                 (width * scale).roundToInt().coerceAtLeast(1),
                 (outputHeight * scale).roundToInt().coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888,
+                Bitmap.Config.RGB_565,
             )
             val canvas = Canvas(output)
             canvas.scale(scale, scale)
@@ -148,7 +148,10 @@ object SeamPreviewRenderer {
     }
 
     private fun decode(frame: Frame, width: Int, height: Int): Bitmap? {
-        val bitmap = BitmapFactory.decodeFile(frame.file.path) ?: return null
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val bitmap = BitmapFactory.decodeFile(frame.file.path, options) ?: return null
         val fits = frame.left >= 0 && frame.top >= 0 &&
             frame.left + width <= bitmap.width && frame.top + height <= bitmap.height
         if (fits) return bitmap

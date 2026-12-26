@@ -2457,3 +2457,20 @@
 | 第 1 段階での照合並列化 | 先送り | 18 並列時に 1 組あたりが大きく遅くなった記録があるため。まずキャッシュ再利用で補正後の再照合をなくす |
 | 照合途中の定期キャッシュ保存（第 2 段階レビュー `L-4`） | 先送り | 強制終了対策は `G5`（途中からの再開）とあわせて設計する |
 | 画面回転時の未採用 `EditText` 入力値復元（`L-6`） | 先送り | 採用済み選択・表示位置は復元済み。実機操作で不便があれば対応する |
+
+## user-20261226-pr36fix
+
+- 日時：2026-12-26 23:45 +09:00
+- 担当：統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：PR #36 の Gemini Code Assist レビュー指摘 6 件への対応
+- 作業識別子：v2-on-device, issue-35, pr-36
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[PR #36](https://github.com/otaskannoy/line-chat-archiver/pull/36)、[user-20261226-i35impl](#user-20261226-i35impl)
+- 引継ぎ：push 後に単独行 `/gemini review` を投稿し、180 秒後に再レビューを確認する。
+
+### [FACT] 対応内容と検証
+
+- `SeamAdjustActivity.kt`：`addPreviewFile()` / `renderPreview()` の世代不一致時、`runInBackground()` の破棄後、`showSeam()` の `removeAllViews()` 前、`onDestroy()` で `setImageDrawable(null)` → `!isRecycled` 確認後に `recycle()`（`5061079294`, `5061079304`, `5061079307`）。
+- `SeamPreviewRenderer.kt`：デコード・出力 `Bitmap` を `RGB_565` 化しメモリ使用量を半減（`5061079311`, `5061079314`）。
+- `stitch_job.py` / `test_stitch_job.py`：`check_report.json`（`5061079317`）および `pdf_report.json` の読込・パースを `try/except (OSError, ValueError, KeyError, TypeError)` で保護（パス漏えい防止のため例外種別のみ返却）し、破損レポートのテスト 1 件を追加。
+- 検証：Python `test_stitch_job.py` → **`5 passed in 1.70s`**。Android `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 26s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows の symlink 権限不足）。
