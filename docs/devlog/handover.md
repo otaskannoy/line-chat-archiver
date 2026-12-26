@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-26
-- 反映済み位置：[user-20261226-m5k2sf（5,131 枚セッションの継ぎ目を PC で補正・PDF 作成）](devlog-0001.md#user-20261226-m5k2sf)
+- 反映済み位置：[user-20261226-q8c4hv（継ぎ目の事前チェック・調整を Issue 化）](devlog-0001.md#user-20261226-q8c4hv)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
@@ -13,6 +13,7 @@
 - `ops`: Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10) の単独 `herdr agent prompt` 運用と `/gemini review` 後 **3 分（180 秒）** 自動取得ルール（`3b600d7`）を `AGENTS.md` へ反映・運用中。
 - `v2-on-device`（Issue #16）: `G0`・`G1`・`G3` 合格、`G2` は速度の目安を見直して受け入れ。アプリ内での PDF 作成は PR #20 `6c729ba`、撮影時間の上限変更は PR #21 `abff787`、Issue #23 修正の [PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)（`e2c9d2c`）、Issue #24（アプリ内セッション削除導線）の [PR #26](https://github.com/otaskannoy/line-chat-archiver/pull/26)（`71221f6`）、記録 PR #27（`e944380`）・PR #28（`531615e`）、UI 視認性改善の [PR #29](https://github.com/otaskannoy/line-chat-archiver/pull/29)（`de81767`）、記録 PR #30（`71aa228`）、撮影前案内・`app_switched` 補足の [PR #31](https://github.com/otaskannoy/line-chat-archiver/pull/31)（`fdf1e2d`）、アプリアイコン素材（`92ebaf1`）、アプリアイコン組み込みの [PR #33](https://github.com/otaskannoy/line-chat-archiver/pull/33)（`8fba1ee`、Issue #32 クローズ済み）はいずれも **`main` マージ済み**。現在、**`docs/readme-v2-overview`（`README.md`・`overview.png` の v2 最新化）をローカルコミット済み（目視確認・push/PR 作成待ち）**。`G4`（夜間長時間運用）の一晩撮影再試行待ち（Issue #23 クローズ判定を含む）、`G5`〜`G8` は未着手。
 - `v2-on-device`（PC 補正）: 5,131 枚セッション `20261226-164232-0d86cb` の未結合 `4502→4503` を `dy=633` で補正し、最終 PDF（1,103 ページ・約 560 MB、`C:\Users\plk\lca-work\out\`）を作成済み。補正した継ぎ目はユーザーの目視確認で成功。`LOW` の `2285→2286` の目視は未実施。この撮影では 1,659 枚目の後に `crash_recovery`（原因未調査）、4,322 枚目の後に `app_switched` があった。大きなセッションは `/mnt/c` ではなく WSL 側ディスクに置いて処理する。[記録](devlog-0001.md#user-20261226-m5k2sf)
+- `issue-35`: PDF 作成前に継ぎ目をチェック・調整する機能の計画（[Issue #35](https://github.com/otaskannoy/line-chat-archiver/issues/35)）。起票のみで、**第 1 段階（PC ツール）の着手はユーザーの承認待ち**。[記録](devlog-0001.md#user-20261226-q8c4hv)
 
 ## 次の担当へ（v2-on-device）
 
