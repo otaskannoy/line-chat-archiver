@@ -2175,3 +2175,26 @@
 | `deleting = true` 直後に状態を再確認 | 採用 | 別画面インスタンスからの同時操作による使用中フォルダ削除を防ぐため |
 | `Assume` による実シンボリックリンクのスキップテスト（`R-1`） | 不採用 | `AGENTS.md` の「テストをスキップしない」規約に反するため（未検証として開発ログに明記） |
 | `R-2`（`Outdated` 文言追記）・`R-3`（`IS_TRASHED` 確認） | 先送り | `Outdated` には既に ⚠ 警告が出ており、ゴミ箱判定は実機挙動を確認してから要否を判断する |
+
+## user-20261226-m26done
+
+- 日時：2026-12-26 09:30 +09:00
+- 担当：ユーザー（承認・Pixel 10 Pro 実機確認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、自動レビュー：Gemini Code Assist
+- テーマ：PR #25・PR #26 の `main` マージ、Pixel 10 Pro 実機削除確認、Issue #24 クローズ
+- 作業識別子：v2-on-device, issue-16, issue-23, issue-24, pr-25, pr-26
+- 確認した統合先のコミット：`71221f6`（`main`、PR #26 マージ済み。作業ブランチ `docs/handover-20261226`）
+- 前提・参照：[PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)、[PR #26](https://github.com/otaskannoy/line-chat-archiver/pull/26)、[Issue #24](https://github.com/otaskannoy/line-chat-archiver/issues/24)、[user-20261226-i24impl](#user-20261226-i24impl)
+- 引継ぎ：この時点で未マージの PR はなし（本記録のブランチ `docs/handover-20261226` は未 push）。次は今夜以降の Pixel 10 Pro 一晩撮影再試行で `0.0001f` の暗さと `app_switched` 再発有無を確認し、問題なければ Issue #23 を閉じる（必要に応じ Pixel 7 での `0.0001f` 動作も確認）。
+
+### [FACT] 完了内容
+
+- **PR #25 マージ**：`e2c9d2c`（Issue #23 は夜間撮影の再試行確認後にクローズ予定）。
+- **PR #26 作成・自動レビュー**：`a3cdc47` に対し Gemini Code Assist の自動レビューが medium 1 件（`executeDelete` の `deleting = true` をメインスレッド側へ移動し、完了時の重複 `refreshSessions()` を削除する提案）。
+- **Pixel 10 Pro 実機確認**：最新 Debug APK を `adb.exe install -r` で上書き導入（`Success`）。不要セッションを削除して一覧から消えることを確認し、`adb` で端末内の削除完了と `sessions_trash/` 残骸なし（`sessions_count=1` / `trash_exists=no`）を確認。
+- **PR #26 マージ・Issue #24 クローズ**：上記 Gemini 指摘へ理由を返信したうえで `main` へマージ（`71221f6`）し、Issue #24 をクローズした。
+
+### [DECISION] 採否
+
+| 指摘 | 判断 | 理由 |
+| --- | --- | --- |
+| `deleting = true` をメインスレッド側へ移し、完了時の重複 `refreshSessions()` を省く（PR #26 Gemini medium） | 不採用 | `MainActivity.onDestroy()` が `ioExecutor.shutdownNow()` で未実行タスクを破棄するため、メインスレッドで立てると画面回転時に `finally { deleting = false }` が呼ばれず永久ロックされる危険がある。既存の `exportWriting` と同じくタスク内セットを維持し、重複更新は `listGeneration` で無害化されている |
