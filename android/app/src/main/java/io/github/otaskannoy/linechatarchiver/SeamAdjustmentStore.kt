@@ -231,6 +231,8 @@ object SeamAdjustmentStore {
                 )
             } catch (_: IOException) {
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: UnsupportedOperationException) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
             }
         } finally {
             Files.deleteIfExists(temporary)

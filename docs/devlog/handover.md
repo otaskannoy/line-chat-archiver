@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-27
-- 反映済み位置：[user-20261227-pr36fix2（PR #36 Gemini 再レビュー指摘 1 件対応）](devlog-0001.md#user-20261227-pr36fix2)
+- 反映済み位置：[user-20261227-pr36fix3（PR #36 Gemini 第 3 回レビュー対応）](devlog-0001.md#user-20261227-pr36fix3)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業

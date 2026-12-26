@@ -2489,3 +2489,26 @@
 
 - `SeamAdjustActivity.kt`：`load(sessionId)` 内で `workDir` をバックグラウンドスレッドではなくメインスレッドで初期化し、`IllegalArgumentException` は `finishWithMessage(R.string.seam_session_missing)` で終了するよう修正（`5061101331`）。バックグラウンド処理にはローカル変数 `targetWorkDir`・`targetSessionDir` をキャプチャして渡す。
 - 検証：Android `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 25s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows の symlink 権限不足による `writeAdjustmentsRejectsSymbolicLink`）。
+
+## user-20261227-pr36fix3
+
+- 日時：2026-12-27 00:26 +09:00
+- 担当：ユーザー（対応方針承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：PR #36 の Gemini Code Assist 第 3 回レビュー指摘 3 件への対応（1 件修正・2 件見送り）
+- 作業識別子：v2-on-device, issue-35, pr-36
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[PR #36](https://github.com/otaskannoy/line-chat-archiver/pull/36)、[review 6515394342](https://github.com/otaskannoy/line-chat-archiver/pull/36#pullrequestreview-6515394342)、[user-20261227-pr36fix2](#user-20261227-pr36fix2)
+- 引継ぎ：push 後に単独行 `/gemini review` を投稿し、180 秒後に再レビューを確認する。レビューコメントへの返信はマージ承認時に確認する。
+
+### [FACT] 対応内容と検証
+
+- `SeamAdjustmentStore.kt`：`writeTextAtomically` にて `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)` が `UnsupportedOperationException` を投げた場合も `IOException` と同様に `Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)` へフォールバックするよう修正（`5061318967`）。
+- `MainActivity.kt`（`5061318964`）・`StitchService.kt`（`5061318980`）は変更なし。
+- 検証：Android `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 22s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows の symlink 権限不足による `writeAdjustmentsRejectsSymbolicLink`）。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `MainActivity.kt`（`5061318964`）・`StitchService.kt`（`5061318980`）で `cleanDirectoryContents` の手前に `File.exists()` を追加する | 不採用（見送り） | `SessionDeleter.cleanDirectoryContents` が既に `!Files.exists(dir.toPath(), LinkOption.NOFOLLOW_LINKS) -> true` で不存在時に即 `true` を返しており、手前に `File.exists()` を置くと壊れたシンボリックリンクを見逃すため |
+| `SeamAdjustmentStore.kt`（`5061318967`）で `catch (_: Exception)` として非アトミック移動へフォールバックする | 一部採用（限定） | `SecurityException` 等の意図しない例外を握りつぶさないため、`Exception` 全体ではなく `IOException` と `UnsupportedOperationException` のみを捕捉してフォールバックする |
