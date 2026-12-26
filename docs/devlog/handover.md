@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-26
-- 反映済み位置：[user-20261226-m26done（PR #25/#26 マージ・Issue #24 クローズ）](devlog-0001.md#user-20261226-m26done)
+- 反映済み位置：[user-20261226-p7dim（PR #27 マージ・Pixel 7 での `0.0001f` 実機確認）](devlog-0001.md#user-20261226-p7dim)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
@@ -27,7 +27,6 @@
 1. **今夜以降の Pixel 10 Pro 一晩撮影再試行と Issue #23 クローズ判定（最優先）**：最新 APK（PR #25・#26 反映済み）を Pixel 10 Pro へ導入済み。一晩撮影を試し、輝度 `0.0001f`（約 2.0 nit / 0.0%）の暗さと、`app_switched` が再発しないかを確認する。問題なければ Issue #23 を閉じる。
    - 2026-12-25 夜の 56 枚停止は `FLAG_KEEP_SCREEN_ON` 無効ではなく 2 回とも `pause / other / app_switched` だった（詳細は [user-20261226-d3m9kx](devlog-0001.md#user-20261226-d3m9kx)・[user-20261226-r7p4vn](devlog-0001.md#user-20261226-r7p4vn)）。標準 Toast は `TYPE_WINDOW_STATE_CHANGED` を送らないため原因候補から除外済みで、**2 回目の停止原因は未特定**。再発時は `LcaDiag` の `app_switched fullScreen=... kind=... home=... elapsedSec=... frames=...` を確認する。
    - 診断ログの読み方：`kind=other fullScreen=false` はポップアップまたはオーバーレイの可能性、`kind=other fullScreen=true` は名前から判別できない通常画面の可能性。停止理由の正は `capture.jsonl` / `LcaDiag` の `pause` 行とする（`app_switched` 行が `manual_stop` と並ぶ場合がある）。
-   - 必要に応じ、Pixel 7 での `DIM_BRIGHTNESS = 0.0001f` の挙動（最小輝度へのクランプ・完全消灯しないこと）も確認する。
 2. 確認後、一晩の撮影を再試行し、撮れた枚数と停止理由を確認する。
    - 設定済みの上限は 15,000 枚・480 分。`bottom_reached`（最下部）か `max_duration`（8 時間）なら想定どおり。
    - `thermal_severe`・`low_storage`・`app_switched`・`screen_off`・リトライ超過なら、夜間運用の問題として原因を調べる。
@@ -41,7 +40,7 @@
 - 通知からの中止・共有、つながらない継ぎ目があるときの表示、発熱による PDF 作成の中止。
 - 16KB ページの端末での動作（`libfreetype.so` のみ未対応。Pixel 10 Pro は現在 4KB）。
 - Issue #23 の 2 回目の `app_switched` 停止の原因が「おやすみモード由来かどうか」（ダークテーマ適用・「画面を暗く保つ」との関係）。
-- Pixel 10 Pro 以外の端末（Pixel 7 等）での `DIM_BRIGHTNESS = 0.0001f` の挙動（最小輝度へのクランプ・完全消灯しないこと）。
+- Pixel 10 Pro・Pixel 7 以外の端末での `DIM_BRIGHTNESS = 0.0001f` の挙動（最小輝度へのクランプ・完全消灯しないこと）。
 - `app_switched` 診断ログの `home=` 判定値の実機動作。
 - Issue #24（セッション削除導線）の残未確認事項（ゴミ箱へ移動した PDF が `openFileDescriptor` で開けるか、1 万枚規模の所要時間、通知からの別インスタンス起動）、および実シンボリックリンクを含むツリーの非追従削除テスト。（通常の不要セッション削除と `sessions_trash/` 残骸ゼロは Pixel 10 Pro で確認済み。）
 
