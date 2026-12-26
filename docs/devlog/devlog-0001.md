@@ -2316,3 +2316,21 @@
 | 非公開キーによるマジックサジェスト自動判定 | 不採用 | 非公開 API 不使用方針および OS 更新耐性のため |
 | 標準運用を「サイレントモード（通信 ON）＋マジックサジェスト OFF（必要に応じライブ翻訳も OFF）」とし、機内モードは標準推奨にしない | 採用 | 過去写真・スタンプの読み込み抜け防止と着信例外の両立のため |
 | 撮影前案内・開始/再開オーバーレイ・`app_switched` 停止カードへチェック文言を追記 | 採用 | 公開 API のみでオフ忘れと停止原因の気付きを支援するため |
+
+## user-20261226-i32icon
+
+- 日時：2026-12-26 14:50 +09:00
+- 担当：ユーザー（Issue #32 確認・組み込み承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：Issue #32 アプリアイコン組み込み（`AndroidManifest.xml` 設定・ビルド＆テスト）
+- 作業識別子：v2-on-device, issue-32
+- 確認した統合先のコミット：`92ebaf1`（`main`、アプリアイコン素材コミット済み。作業ブランチ `feat/issue-32-app-icon`）
+- 前提・参照：[Issue #32](https://github.com/otaskannoy/line-chat-archiver/issues/32)、[user-20261226-i23cause](#user-20261226-i23cause)
+- 引継ぎ：`feat/issue-32-app-icon` にローカルコミット済み。次はユーザー承認を得て実機への上書き導入（ホーム画面・ランチャーでの円／角丸マスク表示確認）と push・PR 作成へ進む。
+
+### [FACT] 変更と検証
+
+- `AndroidManifest.xml` の `<application>` 要素へ `android:icon="@mipmap/ic_launcher"` と `android:roundIcon="@mipmap/ic_launcher_round"` を追加。
+- 素材検証：`ic_launcher_foreground.png`・`ic_launcher_background.png` ともに有効な PNG（`432x432`、8-bit RGBA）。`mipmap-anydpi-v26/ic_launcher.xml`・`ic_launcher_round.xml`・`AndroidManifest.xml` はいずれも完全 CRLF（変換不要）。
+- ビルド・単体テスト（Windows 側 `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon`）：`BUILD SUCCESSFUL in 32s`、JUnit `files=14 tests=156 failures=0 errors=0 skipped=0`。
+- APK 梱包確認：`app-debug.apk` 内に `ic_launcher` 系リソース 14 件が梱包済み。
+- 実機でのホーム画面・ランチャー表示確認（円／角丸マスク）は未実施。
