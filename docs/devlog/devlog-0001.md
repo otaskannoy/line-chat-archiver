@@ -2215,3 +2215,42 @@
 - **Pixel 7 APK 導入**：`adb.exe install -r` で上書き導入成功（`Success`）。
 - **`P0-3`（`minBrightness=0.0001`・`259,200 px`）**：`controlMaxChannelDiff=0`、`dimMaxChannelDiff=0`（RGB 変化完全ゼロ）。
 - **`dumpsys display` の `BrightnessEvent`**：`brt=1.0E-4(2.4%), nits=2.0996, reason=override(...)`（終了後は自動輝度へ正常復帰）。完全消灯しないことを確認。
+
+## user-20261226-uiread
+
+- 日時：2026-12-26 10:04 +09:00
+- 担当：ユーザー（視認性改善の要望・方針承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、実装：Claude Code / Claude Sonnet 5.6（`w6:p3`・`w6:p4`）、試験実行：OpenCode / Qwen4-35B-A3B（`w6:p8`）、独立クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）
+- テーマ：老眼でも見やすい UI 視認性改善（文字サイズ・濃さ・行間・押しやすさ・カード枠・折りたたみ整理）
+- 作業識別子：v2-on-device, ui-readability
+- 確認した統合先のコミット：`531615e`（`main`、PR #28 マージ済み。作業ブランチ `feat/ui-readability`）
+- 前提・参照：[引継ぎサマリ](handover.md)
+- 引継ぎ：`feat/ui-readability` にローカルコミット済み。次はユーザーの承認を得て、実機への上書き導入（標準および「大」以上の文字サイズでの目視確認）と push・PR 作成へ進む。
+
+### [FACT] 変更内容
+
+- `w6:p3`（Sonnet 5.6）：`MainActivity.kt`・`strings.xml`
+  - 見出し `22sp`、本文・ボタン・入力欄・チェックボックス・ダイアログ本文 `17sp`、ログ `14sp`、文字色 `#111111`、行間 `1.3`（カード `1.35`・ログ `1.25`）、ボタン・入力欄の最小高さ `52dp`（すべて `sp` 単位で端末の文字サイズ設定に追従）。
+  - 保存済みセッションを 1 件ごとにカード（背景・枠・角丸）で区切り、4 ボタンを配置。
+  - 並び順を「未接続警告カード（未接続時のみ表示）→ 撮影 → 保存済みセッション → 撮影設定 → 初期設定・案内（折りたたみ・初期閉じ）→ 開発・診断用（折りたたみ・初期閉じ）」へ整理。開閉状態は `onSaveInstanceState` / `onCreate` で保持・復元。
+- `w6:p4`（Sonnet 5.6）：`OverlayController.kt`・`probe/Phase0ProbeController.kt`
+  - 開始/再開パネル `17sp`・枠線角丸背景・余白 `12dp`・ボタン最小高さ `52dp`、ROI 調整情報 `16sp`、停止ボタン `16sp`（高さ `44dp` / 最小 `32dp`）。
+  - Phase 0 計測パネル幅 `280dp`、文字サイズ `14sp`。
+  - `DIM_BRIGHTNESS`（`0.0001f`）・`showKeepScreenOn`・`computeStopButtonBand`・計測ロジックは不変。
+
+### [FACT] 検証・独立クロスレビュー
+
+- **初回ビルド・テスト（`w6:p8` Qwen4 `/new` 後、5 分 3 秒）**：統括側で原本照合（`.exit=0`、`BUILD SUCCESSFUL in 46s`、JUnit `tests=155, failures=0, errors=0, skipped=0`）。
+- **Opus 5.6 独立クロスレビュー（`w6:p7`）**：条件付き可（Critical 0 / Major 0 / Medium 1 [`U-1`] / Low 6 [`U-2`〜`U-7`]）。
+  - `U-1`（Medium）：未接続警告カードに制限付き設定解除への案内を追加 → **採用・修正**（1 文追加）。
+  - `U-2`（Low）：「撮影」見出し下にサイレントモードの 1 行案内を追加 → **採用・修正**。
+  - `U-3`〜`U-7`（Low：狭い範囲での ROI パネル重なり、停止ボタン最小高さ `32dp` 時の文字欠け可能性、接続待ち時の一瞬のカード移動、セッション多数時の設定距離、記号の読み上げ）：実機確認後に要否判断（先送り）。
+- **`U-1`・`U-2` 反映後の再ビルド・テスト（統括実行）**：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 35s`、JUnit **`tests=155, failures=0, errors=0, skipped=0`**（実機での見た目・文字サイズ「大」以上の確認は未実施）。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| 文字サイズを `sp` 単位で引き上げ（見出し `22` / 本文 `17` / ログ `14`）、濃色 `#111111`・行間 `1.3` に統一 | 採用 | 老眼での見づらさ改善と、端末の文字サイズ設定への追従を両立するため |
+| 未接続警告カードに制限付き設定解除の導線文を追加（`U-1`） | 採用 | APK 導入直後にオンにできず迷うのを防ぐため |
+| 「撮影」見出し下にサイレントモード 1 行案内を追加（`U-2`） | 採用 | `docs/architecture.md` の「開始時にサイレントモード推奨を案内」と整合させるため |
+| `U-3`〜`U-7` の調整 | 先送り | 機能影響や操作不能はなく、実機の文字サイズ標準・「大」・最大での表示を見て判断する |
