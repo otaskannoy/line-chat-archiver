@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.text.InputType
@@ -44,7 +45,7 @@ internal fun formatSessionReason(reason: String?, detail: String?, noneLabel: St
         else -> "$reason ($detail)"
     }
 
-/** 初期設定の案内、撮影の操作、保存済みセッションの再開と ZIP 保存を行う画面。 */
+/** 初期設定の案内、撮影の操作、保存済みセッションの再開・ZIP 保存・削除を行う画面。 */
 class MainActivity : Activity() {
 
     private lateinit var serviceStatusView: TextView
@@ -72,6 +73,16 @@ class MainActivity : Activity() {
         val resumeButton: Button,
         val exportButton: Button,
         val pdfButton: Button,
+        val deleteButton: Button,
+    )
+
+    /** 削除確認の表示に使う、バックグラウンドで調べた内容。 */
+    private class DeleteCheck(
+        val size: SessionSize,
+        val lastPdf: StitchStatus?,
+        val captureLastModifiedMs: Long,
+        val lastPdfModifiedMs: Long,
+        val pdfExists: Boolean,
     )
 
     private class PendingExport(
@@ -88,6 +99,9 @@ class MainActivity : Activity() {
     private var lastSeenState: CaptureState? = null
     private var pendingExport: PendingExport? = null
     private var exportPreparing = false
+    /** このインスタンスが削除の容量計算中か、削除の完了を待っている。 */
+    private var deletePreparing = false
+    private var lastSeenDeleting = false
     private var stitching = false
     private var stitchedPdf: Uri? = null
 
@@ -338,7 +352,8 @@ class MainActivity : Activity() {
         }
 
     private fun isExportBusy(): Boolean =
-        exportPreparing || pendingExport != null || exportWriting || stitching
+        exportPreparing || pendingExport != null || exportWriting || stitching ||
+            deletePreparing || deleting
 
     private fun refreshCaptureControls() {
         val service = CaptureAccessibilityService.instance
@@ -363,7 +378,18 @@ class MainActivity : Activity() {
             row.resumeButton.isEnabled = service != null && idle
             row.exportButton.isEnabled = row.summary.isPaused && idle
             row.pdfButton.isEnabled = row.summary.isPaused && idle && StitchService.isSupported
+            // 中断したままのセッションも削除できる
+            row.deleteButton.isEnabled = SessionDeletePolicy.canDelete(
+                state,
+                stitching,
+                exportPreparing || pendingExport != null || exportWriting || deletePreparing,
+                deleting,
+            )
         }
+        // 作り直す前の画面が始めた削除が終わったら、一覧を読み直す
+        val deleteFinished = lastSeenDeleting && !deleting
+        lastSeenDeleting = deleting
+        if (deleteFinished) refreshSessions()
         // 撮影の開始・停止で一覧の内容が変わるので読み直す
         if (lastSeenState != state) {
             val first = lastSeenState == null
@@ -400,6 +426,9 @@ class MainActivity : Activity() {
         CaptureAccessibilityService.instance?.sessionsRootDir()
             ?: File(getExternalFilesDir(null) ?: filesDir, SESSIONS_DIR_NAME)
 
+    private fun trashDir(): File =
+        File(sessionsRootDir().parentFile ?: filesDir, SESSIONS_TRASH_DIR_NAME)
+
     private fun refreshSessions() {
         val generation = ++listGeneration
         val root = sessionsRootDir()
@@ -412,7 +441,22 @@ class MainActivity : Activity() {
                     sessionStatusView.text = getString(R.string.sessions_failed, it.javaClass.simpleName)
                 },
             )
+            purgeTrashIfIdle()
         }
+    }
+
+    /** 削除しきれなかった分を掃除する。一覧の表示を待たせないよう、表示の後に流す。 */
+    private fun purgeTrashIfIdle() {
+        val canPurge = SessionDeletePolicy.canDelete(
+            CaptureAccessibilityService.instance?.captureState,
+            stitching,
+            exportPreparing || pendingExport != null || exportWriting,
+            deleting,
+        )
+        if (!canPurge) return
+        val trash = trashDir()
+        // 失敗しても次の読み直しで再び試すため、結果は使わない
+        runInBackground({ SessionDeleter.purgeTrash(trash) }) {}
     }
 
     private fun showSessions(sessions: List<SessionSummary>) {
@@ -438,9 +482,180 @@ class MainActivity : Activity() {
             val resume = sessionList.addButton(R.string.resume_session) { resumeCapture(summary.dir) }
             val pdf = sessionList.addButton(R.string.make_pdf) { startStitch(summary.dir) }
             val export = sessionList.addButton(R.string.export_zip) { startExport(summary.dir) }
-            sessionRows.add(SessionRow(summary, resume, export, pdf))
+            val delete = sessionList.addButton(R.string.delete_session) { confirmDelete(summary) }
+            sessionRows.add(SessionRow(summary, resume, export, pdf, delete))
         }
         refreshCaptureControls()
+    }
+
+    // ---- セッションの削除 ----
+
+    /** ボタンの表示は古いことがあるため、操作のたびにいまの状態で確かめる。 */
+    private fun canStartDelete(): Boolean =
+        SessionDeletePolicy.canDelete(
+            CaptureAccessibilityService.instance?.captureState,
+            StitchService.isRunning(this) || isStitchStarting(),
+            exportPreparing || pendingExport != null || exportWriting,
+            deleting,
+        )
+
+    private fun confirmDelete(summary: SessionSummary) {
+        if (deletePreparing || !canStartDelete()) return
+        deletePreparing = true
+        val generation = listGeneration
+        refreshCaptureControls()
+        sessionStatusView.setText(R.string.delete_measuring)
+        val root = sessionsRootDir()
+        val lastPdfFile = StitchStatus.lastPdfFile(filesDir)
+        val resolver = applicationContext.contentResolver
+        runInBackground({
+            val size = SessionDeleter.measure(root, summary.dir)
+            val lastPdf = StitchStatus.read(lastPdfFile)
+            // 記録があっても、利用者が PDF を削除・移動している場合がある
+            val pdfExists = lastPdf?.pdfUri?.let { uriText ->
+                runCatching {
+                    resolver.openFileDescriptor(Uri.parse(uriText), "r")?.use { true } ?: false
+                }.getOrDefault(false)
+            } ?: false
+            DeleteCheck(
+                size = size,
+                lastPdf = lastPdf,
+                captureLastModifiedMs = File(summary.dir, CAPTURE_FILE_NAME).lastModified(),
+                lastPdfModifiedMs = lastPdfFile.lastModified(),
+                pdfExists = pdfExists,
+            )
+        }) { result ->
+            deletePreparing = false
+            sessionStatusView.text = ""
+            refreshCaptureControls()
+            // 一覧が読み直された場合は、古い内容で確認を出さない
+            if (isFinishing || generation != listGeneration) return@runInBackground
+            if (!canStartDelete()) {
+                toast(getString(R.string.delete_unavailable))
+                return@runInBackground
+            }
+            result.fold(
+                onSuccess = { showDeleteDialog(summary, it) },
+                onFailure = { toast(getString(R.string.delete_failed)) },
+            )
+        }
+    }
+
+    private fun showDeleteDialog(summary: SessionSummary, check: DeleteCheck) {
+        val size = check.size
+        val formatted = formatBytes(size.bytes)
+        val sizeText = if (size.incomplete) {
+            getString(R.string.delete_size_incomplete, formatted)
+        } else {
+            formatted
+        }
+        val pdfInfo = SessionDeletePolicy.pdfInfoFor(
+            summary.dir.name,
+            check.lastPdf,
+            check.captureLastModifiedMs,
+            check.lastPdfModifiedMs,
+            check.pdfExists,
+        )
+        val pdfText = when (pdfInfo) {
+            is SessionPdfInfo.Saved ->
+                if (pdfInfo.failedSeams == 0) {
+                    getString(R.string.delete_pdf_saved)
+                } else {
+                    getString(R.string.delete_pdf_unjoined, pdfInfo.failedSeams)
+                }
+            SessionPdfInfo.Outdated -> getString(R.string.delete_pdf_outdated)
+            SessionPdfInfo.Unknown -> getString(R.string.delete_pdf_unknown)
+        }
+        val reasonText = if (summary.isPaused) {
+            formatSessionReason(
+                summary.lastReason,
+                summary.lastDetail,
+                getString(R.string.session_value_none),
+            )
+        } else {
+            getString(R.string.delete_reason_interrupted)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.delete_dialog_title)
+            .setMessage(
+                getString(
+                    R.string.delete_dialog_message,
+                    summary.sessionId,
+                    summary.createdAt,
+                    reasonText,
+                    summary.frameCount,
+                    sizeText,
+                    pdfText,
+                ),
+            )
+            .setPositiveButton(R.string.delete_session) { _, _ -> executeDelete(summary) }
+            .setNegativeButton(R.string.delete_cancel, null)
+            .show()
+    }
+
+    private fun executeDelete(summary: SessionSummary) {
+        if (deletePreparing || !canStartDelete()) {
+            toast(getString(R.string.delete_unavailable))
+            return
+        }
+        val root = sessionsRootDir()
+        val trash = trashDir()
+        val workDir = File(filesDir, StitchService.WORK_DIR_NAME)
+        val stitchRunningAtStart = StitchService.isRunning(this)
+        val appContext = applicationContext
+        // タスクが始まって deleting が立つまでの間も、撮影などを始めさせない
+        deletePreparing = true
+        refreshCaptureControls()
+        sessionStatusView.setText(R.string.delete_running)
+        runInBackground<Pair<DeleteResult?, Boolean>>({
+            // 未実行のまま破棄されてもフラグが残らないよう、タスク内で立てて下ろす
+            deleting = true
+            try {
+                // タスクを待つ間に状態が変わりうるので、消す直前にもう一度確かめる
+                val state = CaptureAccessibilityService.instance?.captureState
+                val busy =
+                    (state != null && state != CaptureState.IDLE && state != CaptureState.PAUSED) ||
+                        StitchService.isRunning(appContext) ||
+                        isStitchStarting() ||
+                        exportWriting
+                if (busy) {
+                    null to true
+                } else {
+                    val result = SessionDeleter.delete(root, summary.dir, trash)
+                    val workCleaned =
+                        if (result == DeleteResult.DELETED &&
+                            !stitchRunningAtStart &&
+                            !StitchService.isRunning(appContext)
+                        ) {
+                            SessionDeleter.cleanDirectoryContents(workDir)
+                        } else {
+                            true
+                        }
+                    result to workCleaned
+                }
+            } finally {
+                deleting = false
+            }
+        }) { outcome ->
+            deletePreparing = false
+            sessionStatusView.text = ""
+            val message = outcome.fold(
+                onSuccess = { (result, workCleaned) ->
+                    when (result) {
+                        DeleteResult.DELETED ->
+                            if (workCleaned) R.string.delete_done else R.string.delete_done_work_left
+                        DeleteResult.PARTIAL -> R.string.delete_partial
+                        DeleteResult.REJECTED -> R.string.delete_rejected
+                        DeleteResult.FAILED -> R.string.delete_failed
+                        null -> R.string.delete_unavailable
+                    }
+                },
+                onFailure = { R.string.delete_failed },
+            )
+            toast(getString(message))
+            refreshCaptureControls()
+            refreshSessions()
+        }
     }
 
     // ---- 端末内での PDF 作成 ----
@@ -455,29 +670,36 @@ class MainActivity : Activity() {
         StitchStatus.file(filesDir).delete()
         try {
             StitchService.start(this, sessionDir)
+            // 開始直後はサービス一覧にまだ現れないことがあるため、少しの間は作成中とみなす
+            stitchStartingUntilMs = SystemClock.elapsedRealtime() + STITCH_START_GRACE_MS
         } catch (e: IllegalStateException) {
+            stitchStartingUntilMs = 0L
             toast(getString(R.string.stitch_failed, e.javaClass.simpleName))
         }
         refreshStitchStatus()
         refreshCaptureControls()
     }
 
+    private fun isStitchStarting(): Boolean = SystemClock.elapsedRealtime() < stitchStartingUntilMs
+
     private fun refreshStitchStatus() {
         // 終了直後に古い状態を読まないよう、動作中かどうかを先に調べる
-        stitching = StitchService.isRunning(this)
+        val isRunning = StitchService.isRunning(this)
+        // 排他には開始直後も含めるが、表示は実際の動作中だけにする
+        stitching = isRunning || isStitchStarting()
         val status = StitchStatus.read(StitchStatus.file(filesDir))
         val lastPdf = StitchStatus.read(StitchStatus.lastPdfFile(filesDir))
         stitchedPdf = lastPdf?.pdfUri?.let(Uri::parse)
         stitchStatusView.setTextIfChanged(
             when {
                 !StitchService.isSupported -> getString(R.string.stitch_unsupported)
-                stitching -> getString(R.string.stitch_progress, status?.percent ?: 0)
+                isRunning -> getString(R.string.stitch_progress, status?.percent ?: 0)
                 status == null -> ""
                 status.state == StitchState.RUNNING -> getString(R.string.stitch_interrupted)
                 else -> StitchService.describe(this, status)
             },
         )
-        stitchCancelButton.visibility = if (stitching) View.VISIBLE else View.GONE
+        stitchCancelButton.visibility = if (isRunning) View.VISIBLE else View.GONE
         val resultVisibility = if (stitchedPdf != null) View.VISIBLE else View.GONE
         lastPdfView.setTextIfChanged(getString(R.string.stitch_last_pdf, lastPdf?.fileName.orEmpty()))
         lastPdfView.visibility = resultVisibility
@@ -811,6 +1033,15 @@ class MainActivity : Activity() {
         @Volatile
         var exportWriting = false
 
+        /** セッションの削除中。画面が作り直されても他の操作を始めさせないよう、インスタンス外に持つ。 */
+        @Volatile
+        var deleting = false
+
+        /** この時刻（`elapsedRealtime`）までは PDF 作成の開始中とみなす。 */
+        @Volatile
+        var stitchStartingUntilMs = 0L
+        const val STITCH_START_GRACE_MS = 2_000L
+
         const val STATUS_REFRESH_MS = 1_000L
         const val REQUEST_EXPORT = 1001
         const val REQUEST_NOTIFICATIONS = 1002
@@ -818,6 +1049,7 @@ class MainActivity : Activity() {
         const val STATE_EXPORT_SAVED_PARTS = "exportSavedParts"
         const val STATE_EXPORT_PART_COUNT = "exportPartCount"
         const val SESSIONS_DIR_NAME = "sessions"
+        const val SESSIONS_TRASH_DIR_NAME = "sessions_trash"
         const val CAPTURE_FILE_NAME = "capture.jsonl"
         const val ADB_TEST_FILE_NAME = "probe_adb_test.txt"
         const val ADB_TEST_CONTENT =

@@ -62,7 +62,7 @@
     <string name="dim_screen_option">撮影中は画面輝度を最小化する（P0-3 RGB 変化ゼロ確認済み）</string>
 
     <string name="section_sessions">保存済みセッション</string>
-    <string name="sessions_guide">「PDF にする」と「ZIP 保存」は一時停止中のセッションだけが対象です（強制終了などで中断したセッションは、一度「再開」→「停止」すると使えます）。一時停止中は LINE 画面をスクロールせず、そのままの位置で再開してください。</string>
+    <string name="sessions_guide">「PDF にする」と「ZIP 保存」は一時停止中のセッションだけが対象です（強制終了などで中断したセッションは、一度「再開」→「停止」すると使えます）。一時停止中は LINE 画面をスクロールせず、そのままの位置で再開してください。「削除」は、撮影・PDF 作成・ZIP 保存をしていないときに使えます。</string>
     <string name="refresh_sessions">一覧を更新</string>
     <string name="sessions_loading">読み込み中…</string>
     <string name="sessions_empty">保存済みセッションはありません。</string>
@@ -73,6 +73,25 @@
     <string name="resume_switch_to_line">LINE を開いてから、画面の「再開」を押してください。</string>
 
     <string name="export_zip">ZIP 保存</string>
+
+    <string name="delete_session">削除</string>
+    <string name="delete_cancel">キャンセル</string>
+    <string name="delete_measuring">容量を計算中…</string>
+    <string name="delete_dialog_title">セッションを削除しますか？</string>
+    <string name="delete_dialog_message">ID: %1$s\n作成: %2$s\n停止理由: %3$s\n枚数: %4$d 枚\n容量: %5$s\n%6$s\n\n元の画像は復元できません。「ダウンロード」に保存済みの PDF と保存済み ZIP は残ります。</string>
+    <string name="delete_size_incomplete">%1$s 以上（一部計算不可）</string>
+    <string name="delete_pdf_saved">PDF 保存済み（未結合なし）</string>
+    <string name="delete_pdf_unjoined">⚠ PDF 保存済み（未結合 %1$d 件あり）。必要なら先に ZIP 保存してください</string>
+    <string name="delete_pdf_unknown">⚠ PDF の保存は確認できません。元の画像は復元できません</string>
+    <string name="delete_pdf_outdated">⚠ PDF 作成後に撮影が追加されているか、作成時刻を確認できません。追加分は PDF に含まれません。</string>
+    <string name="delete_reason_interrupted">⚠ 中断（停止の記録なし）</string>
+    <string name="delete_running">削除しています…</string>
+    <string name="delete_unavailable">撮影・PDF 作成・ZIP 保存などの実行中は削除できません。</string>
+    <string name="delete_done">セッションを削除しました</string>
+    <string name="delete_done_work_left">セッションを削除しました（一時作業領域の一部が残りました）</string>
+    <string name="delete_partial">セッションを一覧から外しましたが、一部のファイルを削除できませんでした</string>
+    <string name="delete_rejected">削除対象として不正なため中止しました</string>
+    <string name="delete_failed">セッションを削除できませんでした</string>
     <string name="export_while_capturing">撮影中は ZIP 保存できません。停止してからやり直してください。</string>
     <string name="export_prepare_failed">ZIP 保存を準備できませんでした。一覧を更新して、一時停止中か確認してください。</string>
     <string name="export_picker_failed">保存先の選択画面を開けませんでした。</string>

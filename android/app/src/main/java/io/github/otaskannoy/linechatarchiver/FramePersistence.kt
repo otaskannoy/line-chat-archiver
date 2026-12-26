@@ -110,6 +110,15 @@ object FramePersistence {
     internal var captureLogReadCount = 0
         private set
 
+    /** 削除・移動した [sessionDir] の記録済み index を破棄する。 */
+    fun forgetSession(sessionDir: File) {
+        synchronized(captureLock) {
+            if (recordedFrames?.path == File(sessionDir, CAPTURE_FILE).absolutePath) {
+                recordedFrames = null
+            }
+        }
+    }
+
     fun computeCrc32Hex(data: ByteArray): String {
         val crc = CRC32()
         crc.update(data)
