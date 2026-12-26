@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-26
-- 反映済み位置：[user-20261226-pr29done（PR #29 の Pixel 7 目視確認・main マージ）](devlog-0001.md#user-20261226-pr29done)
+- 反映済み位置：[user-20261226-p10ui（Pixel 10 Pro へ PR #29 反映済み APK 導入）](devlog-0001.md#user-20261226-p10ui)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
@@ -24,7 +24,7 @@
 
 ### 次にすること
 
-1. **今夜以降の Pixel 10 Pro 一晩撮影再試行と Issue #23 クローズ判定（最優先）**：Pixel 10 Pro には PR #25・#26 反映済み APK が導入済み（PR #29 の UI 改善は Pixel 7 のみ導入済み。必要に応じ再接続時に上書き導入可）。一晩撮影を試し、輝度 `0.0001f`（約 2.0 nit / 0.0%）の暗さと、`app_switched` が再発しないかを確認する。問題なければ Issue #23 を閉じる。
+1. **今夜以降の Pixel 10 Pro 一晩撮影再試行と Issue #23 クローズ判定（最優先）**：Pixel 10 Pro にも PR #25・#26・#29 反映済みの最新 APK を上書き導入済み。一晩撮影を試し、輝度 `0.0001f`（約 2.0 nit / 0.0%）の暗さと、`app_switched` が再発しないかを確認する。問題なければ Issue #23 を閉じる。
    - 2026-12-25 夜の 56 枚停止は `FLAG_KEEP_SCREEN_ON` 無効ではなく 2 回とも `pause / other / app_switched` だった（詳細は [user-20261226-d3m9kx](devlog-0001.md#user-20261226-d3m9kx)・[user-20261226-r7p4vn](devlog-0001.md#user-20261226-r7p4vn)）。標準 Toast は `TYPE_WINDOW_STATE_CHANGED` を送らないため原因候補から除外済みで、**2 回目の停止原因は未特定**。再発時は `LcaDiag` の `app_switched fullScreen=... kind=... home=... elapsedSec=... frames=...` を確認する。
    - 診断ログの読み方：`kind=other fullScreen=false` はポップアップまたはオーバーレイの可能性、`kind=other fullScreen=true` は名前から判別できない通常画面の可能性。停止理由の正は `capture.jsonl` / `LcaDiag` の `pause` 行とする（`app_switched` 行が `manual_stop` と並ぶ場合がある）。
 2. 確認後、一晩の撮影を再試行し、撮れた枚数と停止理由を確認する。

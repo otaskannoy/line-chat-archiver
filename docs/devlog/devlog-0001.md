@@ -2271,3 +2271,17 @@
 - **PR #29 自動レビュー**：Gemini Code Assist（`546304e`、レビュー ID `6512320613`）は指摘なし（インライン・一般コメントなし）。
 - **`main` マージとブランチ整理**：PR #29 を `main`（`de81767`）へマージし、リモート・ローカルの `feat/ui-readability` ブランチを削除済み。
 - **残課題の追跡**：先送り項目 `U-3`〜`U-7` および文字サイズ「大」・最大／画面回転時の確認は引き続き `handover.md` の未確認欄で追跡。
+
+## user-20261226-p10ui
+
+- 日時：2026-12-26 13:30 +09:00
+- 担当：ユーザー（Pixel 10 Pro 接続・導入承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：Pixel 10 Pro への PR #29（UI 視認性改善）反映済み APK 上書き導入
+- 作業識別子：v2-on-device, ui-readability, issue-23
+- 確認した統合先のコミット：`de81767`（`main`、PR #29 マージ済み。作業ブランチ `docs/pr29-ui-verified`）
+- 前提・参照：[PR #29](https://github.com/otaskannoy/line-chat-archiver/pull/29)、[user-20261226-pr29done](#user-20261226-pr29done)
+- 引継ぎ：Pixel 10 Pro にも PR #25・#26・#29 反映済みの最新 APK を導入済み。次は今夜以降の Pixel 10 Pro 一晩撮影再試行と Issue #23 クローズ判定へ進む。
+
+### [FACT] 導入結果
+
+- `Pixel 10 Pro` へ `app-debug.apk`（`de81767` / `546304e` と同一コード）を `adb.exe install -r` で上書き導入成功（`Success`）。
