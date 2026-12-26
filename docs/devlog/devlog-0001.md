@@ -2334,3 +2334,25 @@
 - ビルド・単体テスト（Windows 側 `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon`）：`BUILD SUCCESSFUL in 32s`、JUnit `files=14 tests=156 failures=0 errors=0 skipped=0`。
 - APK 梱包確認：`app-debug.apk` 内に `ic_launcher` 系リソース 14 件が梱包済み。
 - 実機でのホーム画面・ランチャー表示確認（円／角丸マスク）は未実施。
+
+## user-20261226-readmev2
+
+- 日時：2026-12-26 15:02 +09:00
+- 担当：ユーザー（Pixel 10 Pro アイコン目視確認 OK・PR #33 マージ承認・README/概要図更新および APK 方針承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、図解生成：image-generator（Nano Banana）
+- テーマ：PR #33 マージ・Issue #32 クローズ、および README・概要図（`docs/images/overview.png`）の v2 最新化
+- 作業識別子：v2-on-device, issue-16, issue-32, pr-33
+- 確認した統合先のコミット：`8fba1ee`（`main`、PR #33 マージ済み。作業ブランチ `docs/readme-v2-overview`）
+- 前提・参照：[PR #33](https://github.com/otaskannoy/line-chat-archiver/pull/33)、[Issue #32](https://github.com/otaskannoy/line-chat-archiver/issues/32)、[user-20261226-i32icon](#user-20261226-i32icon)
+- 引継ぎ：`docs/readme-v2-overview` にローカルコミット済み。ユーザーに新しい概要図・README の仕上がり確認を依頼し、OK なら push・PR 作成へ進む。
+
+### [FACT] 状態と変更内容
+
+- **PR #33・Issue #32 完了**：Gemini Code Assist レビューコメント（`5059091070`）へマージ後コミットで反映する旨を返信したうえで PR #33 を `main`（`8fba1ee`）へマージし、リモート・ローカルの `feat/issue-32-app-icon` ブランチを削除。Pixel 10 Pro のホーム画面・ランチャーで新アイコン表示 OK を確認したため Issue #32 をクローズ済み。
+- **`docs/images/overview.png` 再生成**：`image-generator` で「スマホ 1 台で完結（① 自動撮影 → ② 端末内で結合＆PDF 作成）」を主軸・PC 側 `stitcher/` を任意オプションとした 16:9 図解を再生成し、`read_file` で全文字・レイアウト検品の上で差し替え。
+- **`README.md` 更新**：v2 の Android 1 本完結フロー、撮影前推奨設定（サイレントモード ON［通信 ON］・Pixel マジックサジェスト OFF）、対応環境（撮影 Android 11+、端末内 PDF 作成 Android 15+ / `arm64-v8a`、PC 結合 Python 3.11+）、APK は Git 管理外とする方針、最新テスト件数（`android/` `156 passed`、`stitcher/` `568 passed`）へ更新。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| ビルド済み APK を Git のソースツリーに置かず、配布したい節目に GitHub Releases へ添付する | 採用 | Chaquopy 同梱で約 37 MB あるため、Git 管理にすると履歴が肥大化して clone / pull が重くなる。現在はデバッグ署名・`0.1.0-probe` のため、リリース署名整備後に Releases を利用する |
