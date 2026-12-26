@@ -91,7 +91,7 @@
 
 - フローティング停止ボタンは ROI 外に配置し、撮影直前に一時 `INVISIBLE` 化する（Phase 0 `P0-2` で写り込み `0/4761 px` を確認済み）。
 - 画面消灯・自動ロック防止：`View.INVISIBLE` 時は `FLAG_KEEP_SCREEN_ON` が効かないことが Phase 0 `P0-10`（Issue #5）で判明したため、**撮影中のみ `VISIBLE` かつ完全透明な 1×1 px オーバーレイ（`FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE | FLAG_KEEP_SCREEN_ON`）を常駐**させ、停止ボタンの `INVISIBLE` 化と分離する。一時停止時は削除して自動ロックを許容する。
-- 輝度最小化（`screenBrightness = 0.0001f`）：Phase 0 `P0-3`（旧値 `0.01f`）で RGB 変化完全ゼロ（`259,200 px` で最大差 0）を確認済み。長時間撮影時の省電力オプションとして採用可。Pixel 10 Pro 実測で `0.01f` はスライダー 21.1%（約 23.3 nit）に相当し暗所で明るすぎたため、`0.0f` による完全消灯を避けつつ端末の最小輝度下限（約 2.0 nit / 0.0%）へ安全にクランプさせる極小正値へ見直した（Pixel 10 Pro 実機 `P0-3` で `260,280 px` 最大差 `0`・`dumpsys display` で `2.00 nit / 0.0%` と終了後の自動輝度復帰を確認済み）。
+- 輝度最小化（`screenBrightness = 0.0001f`）：Phase 0 `P0-3`（旧値 `0.01f`）で RGB 変化完全ゼロ（`259,200 px` で最大差 0）を確認済み。長時間撮影時の省電力オプションとして採用可。Pixel 10 Pro 実測で `0.01f` はスライダー 21.1%（約 23.3 nit）に相当し暗所で明るすぎたため、`0.0f` による完全消灯を避けつつ端末の最小輝度下限（約 2.0 nit / 0.0%）へ安全にクランプさせる極小正値へ見直した（Pixel 10 Pro 実機 `P0-3` で `260,280 px` 最大差 `0`・`dumpsys display` で `2.00 nit / 0.0%` と終了後の自動輝度復帰を確認済み。他機種での `0.0001f` の挙動は未確認）。
 - 開始時にサイレントモード推奨を案内。通知の写り込みはPC側外れ値除去／i↔i+2復旧で吸収。
 - 空き容量1GB未満、または `PowerManager.getCurrentThermalStatus() >= THERMAL_STATUS_SEVERE` で自動一時停止。
 - `HardwareBuffer` / `Bitmap` は try-finally（`use`）で確実に解放。

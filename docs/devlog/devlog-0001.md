@@ -1993,7 +1993,7 @@
 - 作業識別子：v2-on-device, issue-16, issue-23, g4
 - 確認した統合先のコミット：`dcb1c62`（`main`、PR #22 マージ済み。作業ブランチ `fix/issue-23-dim-and-pause-detail`）
 - 前提・参照：[Issue #23](https://github.com/otaskannoy/line-chat-archiver/issues/23)、[引継ぎサマリ](handover.md)
-- 引継ぎ：PR を作成して自動レビューを確認し、承認を得て `main` へマージする。その後、夜間撮影を再試行して Issue #23 の完了と `G4` を確認する。
+- 引継ぎ：実機確認・PR #25 作成済み。クロスレビュー対応の記録は [user-20261226-r7p4vn](#user-20261226-r7p4vn) を参照。
 
 ### [FACT] 実機調査で判明した原因（Pixel 10 Pro、数値・状態のみ）
 
@@ -2034,3 +2034,59 @@
 | 非全画面の `Toast` のみ除外する | 採用 | 放置中の無関係な Toast で `app_switched` 停止しないようにするため |
 | 非全画面ダイアログ全般を除外する | 不採用 | ダイアログや共有シートは撮影画像に写り込むため、従来どおり停止させる |
 | `app_switched` の非識別診断ログを追加する | 採用 | プライバシーを守りつつ（アプリ名・クラス名を出さず）、再発時の全画面有無と枚数を切り分けるため |
+
+## user-20261226-r7p4vn
+
+- 日時：2026-12-26 09:02 +09:00
+- 担当：ユーザー（修正承認・確認ルール指示・離籍中の自律進行指示）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）、事前設計調査・テスト補強：Claude Code / Claude Sonnet 5.6（`w6:p3`）、診断ログ修正：Claude Code / Claude Sonnet 5.6（`w6:p4`）、自動レビュー：Gemini Code Assist
+- テーマ：PR #25 クロスレビュー指摘対応（Toast 除外削除・診断ログ強化・テスト/文書同期）、確認ルールの明文化、Issue #24 設計調査と方針確定
+- 作業識別子：v2-on-device, issue-16, issue-23, issue-24, pr-25, ops
+- 確認した統合先のコミット：`dcb1c62`（`main`、作業ブランチ `fix/issue-23-dim-and-pause-detail`、前コミット `f5b5a3e`）
+- 前提・参照：[PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)、[user-20261226-d3m9kx](#user-20261226-d3m9kx)、[Issue #24](https://github.com/otaskannoy/line-chat-archiver/issues/24)
+- 引継ぎ：PR #25 を push・本文更新し、`/gemini review` と `w6:p7` 再クロスレビューを実施する。`main` へのマージ・実機再導入はユーザー帰還後の承認待ち。並行して承認済み方針で Issue #24 を別ブランチ（`feat/issue-24-session-delete`）に先行実装する。
+
+### [FACT] レビュー結果（PR #25 `f5b5a3e`）
+
+- **Gemini Code Assist 自動レビュー**：指摘なし。
+- **独立クロスレビュー（`w6:p7` / Opus 5.6）**：条件付き可（Critical 0 / Major 1 / Medium 1 / Low 5）。
+  - `M-1`（Major）：AOSP 仕様上、標準 Toast は `TYPE_NOTIFICATION_STATE_CHANGED` のみを発火し `TYPE_WINDOW_STATE_CHANGED` を送らないため、`isTransientToastEvent` は実質デッドコード。**標準 Toast は原因候補から除外し、2 回目の `app_switched` 停止原因は未特定**へ訂正すべき（Android 17 公開ソースとメーカー独自実装は未確認）。
+  - `D-1`（Medium）：`fullScreen=false` だけではダイアログ・ポップアップ・オーバーレイを区別できない。
+  - `L-1`〜`L-5`（Low）：`android/README.md` プライバシー説明同期、`appSwitched` 重複出力抑止、`MIN_BRIGHTNESS` の定数参照統一と他機種未確認の明記、テスト補強（`detail` 欠落・`resume` でのリセット・最終行不正型・`reason=null` 時の表示）、`handover.md` の時点/PR リンク/おやすみモード未確認の追記。
+
+### [FACT] 修正内容と検証
+
+- `w6:p4`（Sonnet 5.6）担当：
+  - `CaptureAccessibilityService.kt`：`isTransientToastEvent` と呼び出しを削除。`classifyWindowKind`（`dialog` → `popup` → `activity` → `other`）と `isDefaultHomePackage`（ローカル比較のみ、パッケージ名非出力）を追加し、`if (!appSwitchedAway)` のときのみ診断ログを 1 行出力。
+  - `AndroidManifest.xml`：ホーム解決のため `<queries>` に `ACTION_MAIN` + `android.intent.category.HOME` を追加（権限追加なし）。
+  - `CaptureDiagnostics.kt`：`app_switched fullScreen=... kind=... home=... elapsedSec=... frames=...` 形式へ拡張。
+  - `Phase0ProbeController.kt`：`MIN_BRIGHTNESS = OverlayController.DIM_BRIGHTNESS` に参照統一。
+  - `android/README.md`：プライバシー注記を実装に同期。
+  - `CaptureGuardTest.kt` / `CaptureDiagnosticsTest.kt`：Toast テスト削除、`windowKind` 2 件追加、`formatAppSwitched` 更新。
+- `w6:p3`（Sonnet 5.6）担当：
+  - `FramePersistenceTest.kt`：3 件追加（`detail` 欠落・`pause→resume` でのクリア・最終行数値 `detail` の切り詰め復旧）。
+  - `SessionReasonFormatTest.kt`：`reason=null` かつ `detail` ありのアサーション追加。
+  - `docs/architecture.md`：「他機種での `0.0001f` の挙動は未確認」を追記。
+- 統括担当：
+  - `AGENTS.md`・`docs/devlog/handover.md` に「ユーザーへの確認方法（自己完結・1 項目 1 推奨案）」ルールを追記。
+  - ビルド・テスト：`gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → `BUILD SUCCESSFUL in 36s`、JUnit `tests=119, failures=0, errors=0, skipped=0`（115 → 119）。
+  - 全変更ファイル CRLF 維持を確認。
+
+### [FACT] Issue #24 事前設計調査と方針承認
+
+- `w6:p3`（Sonnet 5.6）による設計調査で、`stitch_work` は `filesDir/stitch_work/` 単一領域であること、`File.deleteRecursively()` はシンボリックリンクを辿るため使えないこと、「PDF を開いた」記録は未実装であることを確認。
+- ユーザー承認済みの 5 方針（実装は PR #25 完了後の別ブランチで行う）：
+  1. Downloads の完成 PDF は削除対象外（残る旨をダイアログ表示）。
+  2. 初版は新規記録を追加せず、現状で分かる事実（最後の PDF 一致・停止理由・枚数・容量）＋確認ダイアログ 1 回（3 段階警告は第 2 段階）。
+  3. 条件未達のセッションもボタン無効化せず、警告を強めて削除許可。
+  4. クラッシュ中断（`pause` 以外終了）のセッションも非稼働時は削除許可。
+  5. 一覧に出ない壊れたフォルダ（`session.json` 欠損/不正）は Issue #24 の範囲外。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `isTransientToastEvent` を削除し、2 回目停止原因を「未特定」へ訂正 | 採用 | 標準 Toast は `TYPE_WINDOW_STATE_CHANGED` を出さずデッドコードであり、残すと切り分けを誤るため |
+| `app_switched` に固定分類値（`kind` / `home` / `elapsedSec`）を追加し 1 行に制限 | 採用 | プライバシーを守りつつ次回の夜間再発時に原因を絞り込めるため |
+| `<queries>` に `android.intent.category.HOME` を追加 | 採用 | `Intent.CATEGORY_HOME` の実値文字列。API 30+ のパッケージ可視性のもとで既定ホーム判定を行うため（権限増加なし） |
+| `MIN_BRIGHTNESS` を `OverlayController.DIM_BRIGHTNESS` 参照に変更 | 採用 | 検証値と本番値のずれを防ぐため |
+| ユーザー確認を「自己完結・1 項目 1 推奨案」とするルールを `AGENTS.md` へ追記 | 採用 | ユーザー指示。参照任せを避けて判断しやすくするため |

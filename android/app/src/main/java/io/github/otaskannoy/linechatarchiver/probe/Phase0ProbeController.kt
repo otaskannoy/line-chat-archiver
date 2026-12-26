@@ -26,6 +26,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.otaskannoy.linechatarchiver.CaptureAccessibilityService
+import io.github.otaskannoy.linechatarchiver.OverlayController
 import io.github.otaskannoy.linechatarchiver.RoiPrefs
 import io.github.otaskannoy.linechatarchiver.RoiRect
 import org.json.JSONArray
@@ -937,7 +938,7 @@ class Phase0ProbeController(private val service: CaptureAccessibilityService) {
         const val P01_COUNT = 10
         const val P01_START_DELAY_MS = 1_000L
 
-        const val MIN_BRIGHTNESS = 0.0001f
+        const val MIN_BRIGHTNESS = OverlayController.DIM_BRIGHTNESS
         const val BRIGHTNESS_WAIT_MS = 400L
 
         const val P06_TRIALS_PER_METHOD = 5

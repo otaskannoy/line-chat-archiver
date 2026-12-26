@@ -1,5 +1,6 @@
 package io.github.otaskannoy.linechatarchiver
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,12 +68,20 @@ class CaptureGuardTest {
     }
 
     @Test
-    fun transientToastEvent_matchesOnlyNonFullScreenToast() {
-        assertTrue(isTransientToastEvent("android.widget.Toast", isFullScreen = false))
-        assertTrue(isTransientToastEvent("android.widget.Toast\$TN", isFullScreen = false))
-        assertFalse(isTransientToastEvent("android.widget.Toast", isFullScreen = true))
-        assertFalse(isTransientToastEvent("android.widget.Toast\$TN", isFullScreen = true))
-        assertFalse(isTransientToastEvent("android.app.AlertDialog", isFullScreen = false))
-        assertFalse(isTransientToastEvent(null, isFullScreen = false))
+    fun windowKind_classifiesBySimpleName() {
+        assertEquals("activity", classifyWindowKind("com.example.MainActivity"))
+        assertEquals("dialog", classifyWindowKind("android.app.Dialog"))
+        assertEquals("dialog", classifyWindowKind("android.app.AlertDialog"))
+        assertEquals("dialog", classifyWindowKind("com.example.DialogActivity"))
+        assertEquals("popup", classifyWindowKind("android.widget.PopupWindow"))
+        assertEquals("other", classifyWindowKind("android.widget.FrameLayout"))
+        assertEquals("other", classifyWindowKind("com.example.dialog.Sheet"))
+    }
+
+    @Test
+    fun windowKind_nullOrBlank_isOther() {
+        assertEquals("other", classifyWindowKind(null))
+        assertEquals("other", classifyWindowKind(""))
+        assertEquals("other", classifyWindowKind("   "))
     }
 }

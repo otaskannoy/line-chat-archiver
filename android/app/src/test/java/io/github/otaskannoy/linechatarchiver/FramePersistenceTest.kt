@@ -584,6 +584,45 @@ class FramePersistenceTest {
         assertNull(sessions[2].lastDetail)
     }
 
+    @Test
+    fun listSessions_eventWithoutDetailKey_hasNullDetail() {
+        createIn("no-detail-key", CREATED_AT)
+        dir = File(temp.root, "no-detail-key")
+        captureFile.appendText("""{"type":"event","event":"pause","reason":"other"}""" + "\n")
+
+        val session = FramePersistence.listSessions(temp.root).single()
+
+        assertEquals("pause", session.lastEvent)
+        assertEquals("other", session.lastReason)
+        assertNull(session.lastDetail)
+    }
+
+    @Test
+    fun listSessions_resumeAfterPauseWithDetail_clearsDetail() {
+        createIn("resumed", CREATED_AT)
+        dir = File(temp.root, "resumed")
+        event("pause", "other", detail = "app_switched")
+        event("resume", "user_resume", detail = null)
+
+        val session = FramePersistence.listSessions(temp.root).single()
+
+        assertEquals("resume", session.lastEvent)
+        assertEquals("user_resume", session.lastReason)
+        assertNull(session.lastDetail)
+    }
+
+    @Test
+    fun recover_numericDetailOnLastLine_truncatesOnlyThatLine() {
+        FramePersistence.createSession(dir, meta())
+        writeFrame(0)
+        val valid = captureFile.readBytes()
+        captureFile.appendText("""{"type":"event","event":"pause","reason":"other","detail":123}""" + "\n")
+
+        assertEquals(RecoveryInfo(1, 0, "crash_recovery", 0, true), FramePersistence.recoverForResume(dir))
+        assertArrayEquals(valid, captureFile.readBytes())
+        assertEquals(listOf(0), frameIndexes())
+    }
+
     // --- ヘルパ ---
 
     private fun meta(sessionId: String = "session-a", createdAt: String = CREATED_AT) = SessionMetaInput(

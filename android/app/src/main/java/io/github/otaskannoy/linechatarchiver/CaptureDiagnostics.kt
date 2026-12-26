@@ -25,11 +25,23 @@ object CaptureDiagnostics {
     fun paused(reason: String, detail: String?, nextIndex: Int) =
         log("pause reason=$reason detail=${detail ?: "-"} next=$nextIndex")
 
-    fun appSwitched(isFullScreen: Boolean, frameCount: Int) =
-        log(formatAppSwitched(isFullScreen, frameCount))
+    fun appSwitched(
+        isFullScreen: Boolean,
+        kind: String,
+        isHome: Boolean?,
+        elapsedSec: Long?,
+        frameCount: Int,
+    ) = log(formatAppSwitched(isFullScreen, kind, isHome, elapsedSec, frameCount))
 
-    internal fun formatAppSwitched(isFullScreen: Boolean, frameCount: Int): String =
-        "app_switched fullScreen=$isFullScreen frames=$frameCount"
+    internal fun formatAppSwitched(
+        isFullScreen: Boolean,
+        kind: String,
+        isHome: Boolean?,
+        elapsedSec: Long?,
+        frameCount: Int,
+    ): String =
+        "app_switched fullScreen=$isFullScreen kind=$kind home=${isHome ?: "unknown"} " +
+            "elapsedSec=${elapsedSec ?: -1} frames=$frameCount"
 
     /** `mad` は直前のフレームとの画面の差（0〜255）。0 に近ければ画面が動いていない。 */
     internal fun formatFrame(t: FrameTiming): String {
