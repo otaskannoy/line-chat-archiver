@@ -20,9 +20,9 @@
     <string name="restricted_guide">APK から直接導入した場合、サービスをオンにできないことがあります。\n1. アクセシビリティ設定で一度オンを試し、「制限付き設定」の表示を確認して閉じる\n2. 下のボタンでアプリ情報を開く\n3. 右上のメニューから「制限付き設定を許可」を選ぶ\n4. アクセシビリティ設定に戻ってオンにする\n※ 表記や手順は端末により異なります（P0-5 で確認）。</string>
     <string name="open_app_details">アプリ情報を開く</string>
 
-    <string name="section_silent">サイレントモード推奨</string>
-    <string name="silent_short_guide">撮影前にサイレントモードをオンにしてください（通知の写り込み防止）。</string>
-    <string name="silent_guide">撮影中の通知は画像に写り込みます。撮影前にサイレントモードをオンにし、通知のポップアップが出ない状態にしてください。</string>
+    <string name="section_silent">撮影前の端末設定（推奨）</string>
+    <string name="silent_short_guide">撮影前に、サイレントモードをオン・Pixel のマジックサジェストをオフにしてください（通知の写り込みや意図しない一時停止の防止。必要に応じてライブ翻訳もオフ）。</string>
+    <string name="silent_guide">撮影中の通知や提案ポップアップは、画像の写り込みや別アプリ切替による一時停止の原因になります。\n・サイレントモードをオン（過去の写真やスタンプの読み込みのため、基本は機内モードではなく通信オンのままを推奨）\n・Pixel 端末では「マジックサジェスト（Magic Cue）」をオフ（必要に応じて「ライブ翻訳」もオフ）</string>
 
     <string name="section_probe">Phase 0 計測</string>
     <string name="show_probe_overlay">Phase 0 計測オーバーレイを表示</string>
@@ -75,6 +75,7 @@
     <string name="sessions_empty">保存済みセッションはありません。</string>
     <string name="sessions_failed">一覧を読み込めませんでした: %1$s</string>
     <string name="session_row">%1$s\n作成: %2$s\n%3$d 枚 / 最終イベント: %4$s / 理由: %5$s</string>
+    <string name="session_app_switched_hint">※ 別アプリ切替で停止しました。心当たりがない場合は、Pixel のマジックサジェストやライブ翻訳が反応した可能性があります（設定でオフにしてから再開してください）。</string>
     <string name="session_value_none">なし</string>
     <string name="resume_session">再開</string>
     <string name="resume_switch_to_line">LINE を開いてから、画面の「再開」を押してください。</string>
@@ -133,9 +134,9 @@
     <string name="stitch_share">PDF を共有</string>
     <string name="stitch_open_failed">PDF を開けませんでした。ファイルが移動・削除されていないか確認してください。</string>
 
-    <string name="overlay_roi_start_message">LINE で撮影したいトーク画面を開いてから\n「範囲を調整」を押してください</string>
+    <string name="overlay_roi_start_message">LINE で撮影したいトーク画面を開いてから\n「範囲を調整」を押してください\n（サイレントモード ON・マジックサジェスト OFF 推奨）</string>
     <string name="overlay_adjust_roi">範囲を調整</string>
-    <string name="overlay_resume_message">LINE で続きのトーク画面を開いてから\n「再開」を押してください</string>
+    <string name="overlay_resume_message">LINE で続きのトーク画面を開いてから\n「再開」を押してください\n（サイレントモード ON・マジックサジェスト OFF 推奨）</string>
     <string name="overlay_cancel">キャンセル</string>
     <string name="overlay_resume">再開</string>
     <string name="overlay_start">開始</string>
