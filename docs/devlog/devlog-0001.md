@@ -2416,3 +2416,133 @@
 | PC ツールに「チェックだけ実行」と「照合結果の再利用」を先に加え、使い勝手を確かめてからスマホアプリに選択画面を付ける順番で計画する | 採用（計画のみ） | 作業量が少なく、照合処理は共通なのでスマホ版の土台になるため |
 | スマホアプリの選択画面から先に作る | 先送り | 選択画面と照合結果の保存・再開が必要で作業量が多いため。第 1 段階の結果で判断する |
 | 固定の壁紙を除く照合 | 先送り（別に検証） | 有効と確認できたのは 1 か所だけで、ほかの継ぎ目への影響が不明なため |
+
+## user-20261226-i35impl
+
+- 日時：2026-12-26 23:25 +09:00
+- 担当：ユーザー（Issue #23 クローズ承認・Issue #35 第 1/2 段階自律実装指示）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、並列実装：Claude Code / Claude Sonnet 5.6（`w6:p3`・`w6:p4`）、独立クロスレビュー：Claude Code / Claude Opus 5.6（`w6:p7`）
+- テーマ：Issue #23 クローズおよび Issue #35 第 1 段階（`stitcher/`）・第 2 段階（`android/`）の実装・テスト・独立クロスレビュー
+- 作業識別子：v2-on-device, issue-16, issue-23, issue-35
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[Issue #35](https://github.com/otaskannoy/line-chat-archiver/issues/35)、[Issue #23](https://github.com/otaskannoy/line-chat-archiver/issues/23)、[user-20261226-q8c4hv](#user-20261226-q8c4hv)
+- 引継ぎ：`feat/issue-35-precheck-cache` に第 1 段階（`1ebabd1`）と第 2 段階（本セッション）をローカルコミット済み。次はユーザー承認を得て push・PR 作成（自動レビュー確認）と実機への APK 上書き導入・調整画面の目視確認へ進む。
+
+### [FACT] Issue #23 クローズ
+
+- ユーザーより「画面が明るい件は解決」との報告およびクローズ承認を受領。PR #25（`DIM_BRIGHTNESS=0.0001f`・診断ログ）、PR #31（撮影前案内）、5,131 枚撮影完走をもって完了コメント投稿のうえ Issue #23 をクローズ済み（`state: closed` / `completed`）。1,659 枚目後の `crash_recovery` は別現象として未調査のまま追跡。
+
+### [FACT] Issue #35 第 1 段階（`stitcher/`、コミット `1ebabd1`）
+
+- 実装：`match_cache.py`（SHA-256 `fingerprint`・`entriesSha256`・原子的保存）、`assembler.py`（`match_cache` 引数・`candidate_preview_filename`・`expected_preview_filenames`・`include_candidate_stitched`）、`cli.py`（`--check-only`・`--match-cache`・条件付き `-o`）。
+- Opus 5.6 クロスレビュー（`w6:p7`）：条件付き可（Critical 0 / Major 0 / Medium 4 [`M-1`〜`M-4`] / Low 6 [`L-1`〜`L-6`]）。`M-1`〜`M-4`・`L-1`〜`L-4`・`L-6` を反映。
+- 修正時の発見：`overlap.py` の `step` モードでは最下部付近の探索で負の `candidates.dy` が正当に入るため、`candidates.dy` の検証は `abs(dy) < roi_height` とし、確定 `result.dy` のみ `step` で `>= 0` とした。
+- 検証（WSL2 `.venv`）：修正後 4 ファイル `241 passed in 27.10s`、`test_regression.py` `29 passed`、他 8 ファイル `410 passed`（計 `680 passed, 0 failed, 0 skipped`）。
+
+### [FACT] Issue #35 第 2 段階（`android/`）
+
+- 実装：`stitch_job.py`（`run_with_mode`、`check_then_pdf` / `pdf_allow_unjoined`）、`SeamAdjustmentStore.kt`（v0.2 形式 `adjustments.json` 原子的保存・`fd.sync()`・パス検証・`rank` 計算）、`StitchStatus.kt`（`NEEDS_ADJUSTMENT`、`sessionId`/`sessionDir`）、`StitchService.kt`（2 段階実行・`DONE` かつ未結合 0 件時の `seams/` 掃除）、`SeamPreviewRenderer.kt`（手動 `dy` プレビュー描画・非追従検証・`recycle()`）、`SeamAdjustActivity.kt`（候補画像選択・手動 `dy` 調整・回転復元・部分保存）、`MainActivity.kt`（調整起動・`adjustments.json` リセットボタン・削除時 `PARTIAL` 含む掃除）、`strings.xml`、`AndroidManifest.xml`。
+- Opus 5.6 クロスレビュー（`w6:p7`）：条件付き可（Critical 0 / Major 1 [`J-1`] / Medium 3 [`M-1`〜`M-3`] / Low 8 [`L-1`〜`L-8`]、第 1 段階修正分 8 件はすべて「対応済み」確認）。
+  - 対応済み：`J-1`（調整リセットボタン＋確認ダイアログ、破損時復旧兼用）、`M-1`（`FileOutputStream` + `fd.sync()`）、`M-2`（一部選択時の保存確認＋反映）、`M-3`（`dy=0` 警告＋上下比較画像表示＋手動初期値 `dy>0` 優先）、`L-1`（2 回目 `match` 進捗を 80% 維持）、`L-2`（`sessionDir.isDirectory`・`StitchStartGrace.isStarting` 検査）、`L-3`（`PARTIAL` 時も `removeSeamData()`）、`L-5`（`capture.jsonl` 早期終了）、`L-7`（未使用 `run()` 削除）、`L-8`（`stitcher/tests/test_stitch_job.py` 追加）。
+- 検証：
+  - Python（WSL2 `.venv`）：`test_stitch_job.py`・`test_match_cache.py`・`test_check_only_and_cache.py` → **`116 passed in 9.22s`**（第 1・第 2 段階テスト合計 `684 passed, 0 failed, 0 skipped`）。
+  - Android（Windows 側 `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon`）：**`BUILD SUCCESSFUL in 30s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows 環境の symlink 作成権限不足による `writeAdjustmentsRejectsSymbolicLink`）。
+  - 実機での調整画面・通知・2 段階実行の目視確認は未実施。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| 照合キャッシュを元セッション外の出力フォルダ（Android は `filesDir/stitch_sessions/<sessionId>/`）へ保存し、`fingerprint`＋`entriesSha256` で検証 | 採用 | 元データ不変の原則を守りつつ、入力・設定・環境変更や破損による誤再利用を確実に防ぐため |
+| スマホ側の `adjustments.json` を `filesDir/stitch_sessions/<sessionId>/` に置き、`ZipExporter` には含めない | 採用 | 元セッションを完全に読み取り専用に保つため（必要になれば別途エクスポート対応を検討） |
+| 第 1 段階での照合並列化 | 先送り | 18 並列時に 1 組あたりが大きく遅くなった記録があるため。まずキャッシュ再利用で補正後の再照合をなくす |
+| 照合途中の定期キャッシュ保存（第 2 段階レビュー `L-4`） | 先送り | 強制終了対策は `G5`（途中からの再開）とあわせて設計する |
+| 画面回転時の未採用 `EditText` 入力値復元（`L-6`） | 先送り | 採用済み選択・表示位置は復元済み。実機操作で不便があれば対応する |
+
+## user-20261226-pr36fix
+
+- 日時：2026-12-26 23:45 +09:00
+- 担当：統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：PR #36 の Gemini Code Assist レビュー指摘 6 件への対応
+- 作業識別子：v2-on-device, issue-35, pr-36
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[PR #36](https://github.com/otaskannoy/line-chat-archiver/pull/36)、[user-20261226-i35impl](#user-20261226-i35impl)
+- 引継ぎ：push 後に単独行 `/gemini review` を投稿し、180 秒後に再レビューを確認する。
+
+### [FACT] 対応内容と検証
+
+- `SeamAdjustActivity.kt`：`addPreviewFile()` / `renderPreview()` の世代不一致時、`runInBackground()` の破棄後、`showSeam()` の `removeAllViews()` 前、`onDestroy()` で `setImageDrawable(null)` → `!isRecycled` 確認後に `recycle()`（`5061079294`, `5061079304`, `5061079307`）。
+- `SeamPreviewRenderer.kt`：デコード・出力 `Bitmap` を `RGB_565` 化しメモリ使用量を半減（`5061079311`, `5061079314`）。
+- `stitch_job.py` / `test_stitch_job.py`：`check_report.json`（`5061079317`）および `pdf_report.json` の読込・パースを `try/except (OSError, ValueError, KeyError, TypeError)` で保護（パス漏えい防止のため例外種別のみ返却）し、破損レポートのテスト 1 件を追加。
+- 検証：Python `test_stitch_job.py` → **`5 passed in 1.70s`**。Android `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 26s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows の symlink 権限不足）。
+
+## user-20261227-pr36fix2
+
+- 日時：2026-12-27 00:20 +09:00
+- 担当：統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：PR #36 の Gemini Code Assist 再レビュー指摘 1 件（`5061101331`）への対応
+- 作業識別子：v2-on-device, issue-35, pr-36
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[PR #36](https://github.com/otaskannoy/line-chat-archiver/pull/36)、[user-20261226-pr36fix](#user-20261226-pr36fix)
+- 引継ぎ：push 後に単独行 `/gemini review` を投稿し、180 秒後に再レビューを確認する。マージは再レビュー確認とユーザー承認後に行う。
+
+### [FACT] 対応内容と検証
+
+- `SeamAdjustActivity.kt`：`load(sessionId)` 内で `workDir` をバックグラウンドスレッドではなくメインスレッドで初期化し、`IllegalArgumentException` は `finishWithMessage(R.string.seam_session_missing)` で終了するよう修正（`5061101331`）。バックグラウンド処理にはローカル変数 `targetWorkDir`・`targetSessionDir` をキャプチャして渡す。
+- 検証：Android `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 25s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows の symlink 権限不足による `writeAdjustmentsRejectsSymbolicLink`）。
+
+## user-20261227-pr36fix3
+
+- 日時：2026-12-27 00:26 +09:00
+- 担当：ユーザー（対応方針承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：PR #36 の Gemini Code Assist 第 3 回レビュー指摘 3 件への対応（1 件修正・2 件見送り）
+- 作業識別子：v2-on-device, issue-35, pr-36
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[PR #36](https://github.com/otaskannoy/line-chat-archiver/pull/36)、[review 6515394342](https://github.com/otaskannoy/line-chat-archiver/pull/36#pullrequestreview-6515394342)、[user-20261227-pr36fix2](#user-20261227-pr36fix2)
+- 引継ぎ：push 後に単独行 `/gemini review` を投稿し、180 秒後に再レビューを確認する。レビューコメントへの返信はマージ承認時に確認する。
+
+### [FACT] 対応内容と検証
+
+- `SeamAdjustmentStore.kt`：`writeTextAtomically` にて `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)` が `UnsupportedOperationException` を投げた場合も `IOException` と同様に `Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)` へフォールバックするよう修正（`5061318967`）。
+- `MainActivity.kt`（`5061318964`）・`StitchService.kt`（`5061318980`）は変更なし。
+- 検証：Android `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon` → **`BUILD SUCCESSFUL in 22s`**、JUnit **`files=16 tests=170 failures=0 errors=0 skipped=1`**（`skipped=1` は Windows の symlink 権限不足による `writeAdjustmentsRejectsSymbolicLink`）。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `MainActivity.kt`（`5061318964`）・`StitchService.kt`（`5061318980`）で `cleanDirectoryContents` の手前に `File.exists()` を追加する | 不採用（見送り） | `SessionDeleter.cleanDirectoryContents` が既に `!Files.exists(dir.toPath(), LinkOption.NOFOLLOW_LINKS) -> true` で不存在時に即 `true` を返しており、手前に `File.exists()` を置くと壊れたシンボリックリンクを見逃すため |
+| `SeamAdjustmentStore.kt`（`5061318967`）で `catch (_: Exception)` として非アトミック移動へフォールバックする | 一部採用（限定） | `SecurityException` 等の意図しない例外を握りつぶさないため、`Exception` 全体ではなく `IOException` と `UnsupportedOperationException` のみを捕捉してフォールバックする |
+
+## user-20261227-pr36verify
+
+- 日時：2026-12-27 10:10 +09:00
+- 担当：ユーザー（実機確認・レビュー返信/マージ/クローズ承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、外部レビュー：Muse（PR #36 コメント `8107040019`）
+- テーマ：Issue #35 実機確認（Pixel 7・Pixel 10 Pro 導入）、Gemini 第 4 回・Muse レビュー対応、PR #36 マージ準備
+- 作業識別子：v2-on-device, issue-35, pr-36
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[PR #36](https://github.com/otaskannoy/line-chat-archiver/pull/36)、[Gemini review 6515428964](https://github.com/otaskannoy/line-chat-archiver/pull/36#pullrequestreview-6515428964)、[Muse コメント 8107040019](https://github.com/otaskannoy/line-chat-archiver/pull/36#issuecomment-8107040019)、[user-20261227-pr36fix3](#user-20261227-pr36fix3)
+- 引継ぎ：push・レビュー返信・`/gemini review`（180 秒後確認）で問題がなければ PR #36 を `main` へマージし、Issue #35 をクローズする。
+
+### [FACT] レビュー結果と対応
+
+- **Gemini Code Assist 第 4 回（`6515428964`、`11fa33e`）**：`5061318967` 解消を確認。新規 medium 1 件（`5061350311`：`SeamAdjustmentStore.kt` の `is Int` → `is Number` 提案）は見送り。
+- **Muse レビュー（`8107040019`、`head 11fa33e`）**：結論「実機確認が済めばマージ可」（Critical / Major なし、別環境で Python **`685 passed`** 確認済み）。Low 1 に従い `overlap.py` 先頭 docstring と `assembler.py` `_stitch` の `def match` 直前へ `stitcher.match_cache.MATCH_ALGO_VERSION` の相互参照コメントを追記。
+- **回帰テスト（WSL2 `.venv`）**：`test_match_cache.py`・`test_check_only_and_cache.py`・`test_stitch_job.py`・`test_overlap.py` → **`186 passed in 19.43s`**（0 failed / 0 skipped）。
+
+### [FACT] 実機確認（`11fa33e` デバッグ APK）
+
+- Pixel 10 Pro・Pixel 7 の双方へ `adb.exe install -r` で上書き導入済み（`Success`）。
+- Pixel 7 で以下をすべて確認済み（シリアル番号・セッション ID は記録しない）：
+  1. 新規 20 枚セッションで通常「PDF にする」完了（事前チェック→キャッシュ再利用→PDF 保存）。
+  2. 「再開」＋手動大スクロールで未結合 1 件を作り、「PDF にする」で `NEEDS_ADJUSTMENT`（「継ぎ目を確認・調整する」ボタン表示）を確認（1 回目の小移動は通常終了）。
+  3. 調整画面で候補表示・手動 `dy` プレビュー（「この dy でつなぎを確認」）・「この dy を採用する」→「調整を保存して PDF を作成」で PDF 作成成功、一覧画面に「継ぎ目の調整をやり直す」ボタン表示。
+  4. 「継ぎ目の調整をやり直す」→「調整を消す」後に `adb run-as` で `adjustments=no`・`match_cache=yes`・`check_report=yes`・`seams_files=5` を確認し、再「PDF にする」でキャッシュ再利用により即「継ぎ目を確認・調整する」へ戻ることを確認。
+  5. 再度調整を保存して PDF 作成（未結合 0 件完了）後、`adb run-as` で `seams_files=0`・`match_cache=yes`・`adjustments=yes`・`check_report=yes` となり、`seams/` の自動掃除を確認。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `SeamAdjustmentStore.kt`（`5061350311`）の `entry.opt(it) is Int` を `is Number` に緩める | 不採用（見送り） | `getInt()` による小数切り捨てや `Int` 範囲外値の暗黙変換を防ぐための意図的な厳密検証であり、`adjustments.json` はアプリ自身が `Int` で書き出すため |
+| `overlap.py`・`assembler.py` に `MATCH_ALGO_VERSION` の相互参照コメントを追記する（Muse Low 1） | 採用 | 照合ロジック変更時のバージョン上げ忘れによる古いキャッシュ誤再利用を防ぐため（挙動変更なし） |
+| 途中キャッシュ定期保存（`L-4`、Muse Low 3） | 先送り維持（`G5`） | 強制終了対策は `G5` とあわせて設計する。5,131 枚級の所要時間を見て優先度を再判断する |

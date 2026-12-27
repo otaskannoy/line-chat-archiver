@@ -2,6 +2,7 @@
 
 dy は「フレーム b の y 行目 = フレーム a の y + dy 行目」で定義する（下向きが正）。
 比較には元画面座標の baseRoi 範囲だけを使い、full / captureRoi の余白は使わない。
+照合結果が変わる変更をしたら stitcher.match_cache.MATCH_ALGO_VERSION を上げる。
 """
 
 from __future__ import annotations

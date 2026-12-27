@@ -235,6 +235,8 @@ Android 側は必ず **「一時ファイル（`*.tmp`）へ書き込み → `sy
 `stitcher/` は元セッションデータを書き換えず、指定された出力先（`--report <path>`）に結合診断レポートを出力できます。`LOW` / `FAILED` 区間の候補 `dy` を記録し、継ぎ目比較プレビュー画像（`--seam-previews <dir>`）と組み合わせて `adjustments.json` の作成を補助します。
 
 - 未解決の `FAILED` 区間が残った場合（終了コード `1`）は、`--report` / `--seam-previews` の指定がなくても、`-o` で指定した PDF と同じフォルダに `<stem>.report.json` と `<stem>_seams/` を出力します（`<stem>` は `-o` のファイル名から拡張子を除いたもの）。
+- `--check-only` を指定した場合は、PDF・`<stem>.draft.pdf`・ページ画像を作らず、診断レポート（`pages: []`, `summary.pageCount: 0`）・継ぎ目比較画像（`seam_XXXXX_YYYYY.png`）に加え、`FAILED` 箇所の各候補 `dy` で実際につないだ確認用画像（`seam_XXXXX_YYYYY_candNN_dyZZZ.png`、`NN` は画像を作れる候補内の 1 始まり順位）を出力します。`-o` は `--check-only` 時のみ省略可能です。
+- `--match-cache <path>` を指定すると、照合結果の中間キャッシュ（元セッションデータ外へ保存）を読み書きします。`cacheFormatVersion`・`matchAlgoVersion`・入力／照合設定／実行環境（NumPy・Pillow）の SHA-256 `fingerprint`・`entriesSha256` が一致する場合のみ再利用し、不一致・破損時は警告を出して自動再照合します。
 - `adjustmentsSource` は使用した `adjustments.json` のパス（使用しなかった場合は `null`）、`exitCode` は CLI の終了コード（`0` / `1`）です。
 - `summary.skippedFrames` は、`i↔i+2` 復旧、再開時の上への戻りの復旧、手動指定で飛ばし、結合に使わなかったフレームの数です（重複・欠損は含みません）。`totalFrames` = `usedFrames` + `dedupFrames` + `missingFrames` + `skippedFrames` が成り立ちます。
 - 再開時の上への戻りを復旧したつなぎは、`warnings` に `recovered_by_skip`・`resume_rewind` と、飛ばした各フレームの `skipped_frame:<index>` を記録します。

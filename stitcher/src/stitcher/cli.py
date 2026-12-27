@@ -11,9 +11,23 @@ from dataclasses import dataclass, replace
 from itertools import combinations, permutations
 from pathlib import Path
 
-from stitcher.assembler import assemble_session, write_report_json, write_seam_previews
+from stitcher.assembler import (
+    AssemblyResult,
+    assemble_session,
+    expected_preview_filenames,
+    write_report_json,
+    write_seam_previews,
+)
 from stitcher.config import StitchConfig
-from stitcher.models import PageSpan, ProgressCallback, StitcherError, StitchReport, ValidationError
+from stitcher.match_cache import compute_match_fingerprint, load_match_cache, save_match_cache
+from stitcher.models import (
+    LoadedSession,
+    PageSpan,
+    ProgressCallback,
+    StitcherError,
+    StitchReport,
+    ValidationError,
+)
 from stitcher.pdf_writer import write_pages_and_pdf
 from stitcher.session_loader import _detect_parts, load_session
 
@@ -49,7 +63,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="分割 ZIP の残りのパート（省略時は同じフォルダから自動検出）",
     )
     parser.add_argument(
-        "-o", dest="output", type=Path, required=True, metavar="output.pdf", help="出力する PDF"
+        "-o",
+        dest="output",
+        type=Path,
+        metavar="output.pdf",
+        help="出力する PDF（--check-only 以外では必須）",
+    )
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="PDF とページ画像を作らず、継ぎ目の照合と診断出力だけを行う",
+    )
+    parser.add_argument(
+        "--match-cache",
+        type=Path,
+        metavar="cache.json",
+        help="照合結果キャッシュの読込・保存先（再実行時の照合を省く）",
     )
     parser.add_argument(
         "--adjustments",
@@ -91,7 +120,10 @@ def main(
 
     progress は、Android アプリなど Python から呼ぶ側が進み具合の表示と中断に使う。
     """
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.check_only and args.output is None:
+        parser.error("-o / output.pdf を指定してください（チェックのみの場合は --check-only を指定）")
     try:
         return _run(args, progress)
     except (StitcherError, OSError) as error:
@@ -100,21 +132,39 @@ def main(
 
 
 def _run(args: argparse.Namespace, progress: ProgressCallback | None) -> int:
-    output: Path = args.output
-    draft_pdf = output.with_name(f"{output.stem}.draft.pdf")
-    failed_report = args.report or output.with_name(f"{output.stem}.report.json")
-    failed_previews = args.seam_previews or output.with_name(f"{output.stem}_seams")
-    _check_not_input(
-        args,
-        [output, draft_pdf, failed_report, failed_previews]
-        + ([args.pages_dir] if args.pages_dir else []),
-    )
-    # 結合の成否で使う出力先が変わるため、ここでは必ず使うものだけを確かめる。
-    # output は失敗時には書かないが、別の出力で上書きしてもいけないので衝突だけを見る
-    files, directories = _diagnostic_outputs(args.report, args.seam_previews)
-    _check_conflicts([output, *files], directories)
-    _check_writable(files, directories)
-    _check_parent(output)
+    if args.check_only and args.pages_dir is not None:
+        raise ValidationError("--check-only では --pages-dir は指定できません")
+    output: Path | None = args.output
+    draft_pdf: Path | None = None
+    failed_report: Path | None = args.report
+    failed_previews: Path | None = args.seam_previews
+    if output is not None:
+        draft_pdf = output.with_name(f"{output.stem}.draft.pdf")
+        failed_report = args.report or output.with_name(f"{output.stem}.report.json")
+        failed_previews = args.seam_previews or output.with_name(f"{output.stem}_seams")
+    cache_files = [] if args.match_cache is None else [args.match_cache]
+    outputs = (output, draft_pdf, failed_report, failed_previews, args.pages_dir, args.match_cache)
+    _check_not_input(args, [path for path in outputs if path is not None])
+    if args.check_only:
+        # 使う出力先は結合の成否によらないので、照合の前にすべて確かめる。
+        # PDF は書かないが、別の出力で上書きしてもいけないので衝突だけを見る
+        files, directories = _diagnostic_outputs(failed_report, failed_previews)
+        files += cache_files
+        pdfs = [path for path in (output, draft_pdf) if path is not None]
+        _check_conflicts([*pdfs, *files], directories)
+        _check_writable(files, directories)
+    else:
+        # 結合の成否で使う出力先が変わるため、ここでは必ず使うものだけを確かめる。
+        # output は失敗時には書かないが、別の出力で上書きしてもいけないので衝突だけを見る
+        files, directories = _diagnostic_outputs(args.report, args.seam_previews)
+        files += cache_files
+        _check_conflicts([output, *files], directories)
+        _check_writable(files, directories)
+        _check_parent(output)
+        if args.match_cache is not None:
+            # キャッシュは照合後に保存するため、失敗時に派生する出力とも衝突しないことを先に確かめる
+            derived_files, derived_dirs = _diagnostic_outputs(failed_report, failed_previews)
+            _check_conflicts([draft_pdf, *derived_files, args.match_cache], derived_dirs)
 
     config = StitchConfig(pdf_compression=args.pdf_compression, pages_format=args.pages_format)
     inputs = [args.input_path, *args.extra_part_zips]
@@ -124,7 +174,39 @@ def _run(args: argparse.Namespace, progress: ProgressCallback | None) -> int:
         _log(f"手動微調整: {session.adjustments_source or 'なし'}")
         for warning in session.warnings:
             _log(f"警告: {warning}")
-        assembly = assemble_session(session, config=config, progress=progress)
+        match_cache = None
+        if args.match_cache is not None:
+            fingerprint = compute_match_fingerprint(session, config)
+            match_cache, cache_warning = load_match_cache(
+                args.match_cache, fingerprint, roi_height=session.meta.base_roi.height
+            )
+            if cache_warning:
+                _log(f"警告: {cache_warning}")
+        assembly = None
+        try:
+            assembly = assemble_session(
+                session, config=config, progress=progress, match_cache=match_cache
+            )
+        finally:
+            # 途中で中断・例外になっても、そこまでに得られた照合結果は残す（元の例外は隠さない）
+            if (
+                assembly is None
+                and match_cache is not None
+                and args.match_cache is not None
+                and match_cache.dirty
+                and match_cache.entries
+            ):
+                _try_save_match_cache(match_cache, args.match_cache, suppress_all=True)
+        if match_cache is not None:
+            _log(f"照合キャッシュ: ヒット {match_cache.hits} 件 / 新規照合 {match_cache.misses} 件")
+        save_cache = match_cache is not None and (
+            match_cache.dirty or not args.match_cache.exists()
+        )
+        if args.check_only:
+            if save_cache:
+                _try_save_match_cache(match_cache, args.match_cache)
+            return _finish_check(session, assembly, failed_report, failed_previews)
+
         report = assembly.report
         pdf_path = draft_pdf if assembly.has_failed else output
         report_path = failed_report if assembly.has_failed else args.report
@@ -133,8 +215,18 @@ def _run(args: argparse.Namespace, progress: ProgressCallback | None) -> int:
         if args.pages_dir is not None and not assembly.has_failed:
             pattern = rf"page_\d{{4,}}\.{args.pages_format}"
             directories.append(_OutputDirectory(args.pages_dir, pattern))
-        _check_conflicts([pdf_path, *files], directories)
-        _check_writable([pdf_path, *files], directories)
+        files += cache_files
+        # 照合後に衝突・書込検査で失敗しても、新規の照合結果は失わないように保存を試みる
+        try:
+            _check_conflicts([pdf_path, *files], directories)
+            _check_writable([pdf_path, *files], directories)
+        except Exception:
+            if save_cache and match_cache is not None and match_cache.entries:
+                _try_save_match_cache(match_cache, args.match_cache, suppress_all=True)
+            raise
+        # PDF の書き出しが失敗・中断しても照合結果が残るように、先に保存する
+        if save_cache:
+            _try_save_match_cache(match_cache, args.match_cache)
 
         temporary_report: Path | None = None
         preview_warnings: list[str] = []
@@ -147,8 +239,11 @@ def _run(args: argparse.Namespace, progress: ProgressCallback | None) -> int:
             if previews is not None:
                 transitions = write_seam_previews(session, report.transitions, previews)
                 report = replace(report, transitions=transitions)
-                written = {t.preview_file for t in transitions}
-                if {path.name for path in previews.glob("seam_*.png")} - written:
+                # 直前の --check-only が出した同じ FAILED 継ぎ目の候補画像は「古い」と誤報しない
+                expected = expected_preview_filenames(
+                    transitions, session.meta.base_roi.height, include_candidate_stitched=True
+                )
+                if {path.name for path in previews.glob("seam_*.png")} - expected:
                     preview_warnings.append(
                         f"{previews}: 今回の出力に含まれない古い継ぎ目プレビューが残っています"
                     )
@@ -189,13 +284,79 @@ def _run(args: argparse.Namespace, progress: ProgressCallback | None) -> int:
     return EXIT_OK
 
 
+def _try_save_match_cache(
+    cache: MatchCache, path: Path, *, suppress_all: bool = False
+) -> None:
+    """キャッシュの保存を試みる。I/O 失敗は警告に留め、安全性エラーは通常どおり送出する。"""
+    try:
+        save_match_cache(cache, path)
+    except OSError as error:
+        _log(f"警告: 照合キャッシュを保存できませんでした（{path}）: {error}")
+    except StitcherError as error:
+        if not suppress_all:
+            raise
+        _log(f"警告: 照合キャッシュを保存できませんでした（{path}）: {error}")
+
+
+def _finish_check(
+    session: LoadedSession,
+    assembly: AssemblyResult,
+    report_path: Path | None,
+    previews: Path | None,
+) -> int:
+    """--check-only の診断出力を書いて、終了コードを返す。"""
+    report = assembly.report
+    candidate_files: list[str] = []
+    stale_previews = False
+    if previews is not None:
+        transitions = write_seam_previews(
+            session, report.transitions, previews, include_candidate_stitched=True
+        )
+        report = replace(report, transitions=transitions)
+        expected = expected_preview_filenames(
+            transitions, session.meta.base_roi.height, include_candidate_stitched=True
+        )
+        candidate_files = sorted(expected - {t.preview_file for t in transitions})
+        stale_previews = bool({path.name for path in previews.glob("seam_*.png")} - expected)
+    if report_path is not None:
+        temporary = report_path.with_name(f".{report_path.name}.{os.getpid()}.tmp")
+        try:
+            write_report_json(report, temporary)
+            os.replace(temporary, report_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    if stale_previews:
+        _log(f"警告: {previews}: 今回の出力に含まれない古い継ぎ目プレビューが残っています")
+    _log_unsure_transitions(report)
+    if assembly.has_failed:
+        _log(f"結合できない区間が {report.summary.failed_count} 件あります")
+    else:
+        _log("結合できない区間はありません")
+    _log("チェックのみのため、PDF は作成していません")
+    if report_path is not None:
+        _log(f"診断レポート: {report_path}")
+    if previews is not None and any(t.preview_file for t in report.transitions):
+        _log(f"継ぎ目プレビュー: {previews}")
+    if candidate_files:
+        _log("候補 dy でつないだ確認用画像:")
+        for name in candidate_files:
+            _log(f"  {name}")
+    if assembly.has_failed:
+        _log("adjustments.json で dy を指定して再実行してください")
+        return EXIT_UNRESOLVED
+    return EXIT_OK
+
+
 def _diagnostic_outputs(
     report: Path | None, previews: Path | None
 ) -> tuple[list[Path], list[_OutputDirectory]]:
     """診断出力のうち、指定があるものを (ファイル, フォルダ) に分けて返す。"""
     files = [] if report is None else [report]
     directories = (
-        [] if previews is None else [_OutputDirectory(previews, r"seam_\d{5,}_\d{5,}\.png")]
+        []
+        if previews is None
+        else [_OutputDirectory(previews, r"seam_\d{5,}_\d{5,}(?:_cand\d{2}_dy-?\d+)?\.png")]
     )
     return files, directories
 

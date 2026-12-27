@@ -64,7 +64,8 @@
 ## 手動微調整の保存（最終指摘4）
 
 - `stitcher/`（PC 側）からは元画像・`session.json`・`capture.jsonl` をすべて不変（読み取り専用）とし、書き換えない。
-- 別ファイル `adjustments.json` に、対象フレーム（index ペア）、修正後 `dy`、理由、更新日時を保存し、再実行時は自動推定より優先する。
+- 別ファイル `adjustments.json` に、対象フレーム（index ペア）、修正後 `dy`、理由、更新日時を保存し、再実行時は自動推定より優先する。Android アプリ内では、事前チェックの中間物（`match_cache.json`・`check_report.json`・`seams/`）と手動調整 `adjustments.json` を `filesDir/stitch_sessions/<sessionId>/` に分離保存し、元セッションおよび ZIP 書き出しには含めない。
+- 事前チェック専用モード（CLI の `--check-only`）と照合キャッシュ再利用（`--match-cache`）を備え、PDF を作る前に全継ぎ目の成否と `FAILED` 箇所の候補 `dy` 別つなぎ画像を確認・調整してから、変更のない継ぎ目を再照合せずに PDF を出力できる。キャッシュには入力／設定／照合処理版／実行環境（NumPy・Pillow）の `fingerprint` と `entriesSha256` を記録し、不一致・破損時は警告を出して再照合する。
 - index ペアは隣接（`toIndex = fromIndex + 1`）に加え、欠損フレームを跨ぐペア（`toIndex > fromIndex`、例: `fromIndex + 2`）も許容する。
 - `adjustments.json` の厳格バリデーション（半開区間 `[fromIndex, toIndex)` 重複・`toIndex <= fromIndex`・未存在 index・`dy < 0` はエラー停止、`dy == 0` は新規行追加なしで起点維持、`dy >= baseRoi高さ` は警告）および `file` パス検証・Zip Slip 対策の詳細は [session-format.md](session-format.md) を参照。
 - **手動微調整の補助出力（GUI なし）**: `stitcher/` は診断レポート `report.json`（各ペアの推定 `dy`・信頼度・上位候補 `dy` リスト）および `LOW` / `FAILED` 区間の**継ぎ目比較プレビュー画像（PNG）**を出力でき、画像ビューアで目視確認して `adjustments.json` を作成できるようにする。

@@ -23,7 +23,9 @@ Android 側（`android/`）が保存した撮影セッションを読み込み�
 
 ```bash
 .venv/bin/python -m stitcher <input_path> [extra_part_zips...] \
-  -o output.pdf \
+  [-o output.pdf] \
+  [--check-only] \
+  [--match-cache cache.json] \
   [--adjustments adjustments.json] \
   [--report report.json] \
   [--seam-previews preview_dir] \
@@ -33,11 +35,27 @@ Android 側（`android/`）が保存した撮影セッションを読み込み�
 ```
 
 - `<input_path>`: セッションフォルダ、単一 `<session_id>.zip`、または分割 ZIP の先頭 `<session_id>.part001.zip` を指定します。分割 ZIP は同じフォルダの連番 `part002.zip`... を自動検出します（`extra_part_zips` で明示指定も可能）。
+- `-o`: 出力 PDF のパス（`--check-only` 指定時のみ省略可能）。
+- `--check-only`: PDF・`draft.pdf`・ページ画像を作らず、全継ぎ目の照合・診断レポート・`FAILED` 箇所の候補 `dy` 別つなぎ確認画像・照合キャッシュのみ出力します（`--pages-dir` との併用不可）。`-o` を併用した場合は `--report` / `--seam-previews` 未指定時に `<stem>.report.json`・`<stem>_seams/` を既定とします。
+- `--match-cache`: 照合結果キャッシュ（JSON）の読込・保存先。入力画像（サイズ・CRC・欠損）・照合設定・処理版・実行環境（NumPy / Pillow の版）・内容ハッシュ（`entriesSha256`）が一致するときのみ再利用し、PDF 出力設定や `adjustments.json` を変えても再照合しません。元セッションフォルダには置かず出力フォルダ側へ保存します。
 - `--adjustments`: 指定時はそのファイルのみを使用し、セッション内・ZIP 内の `adjustments.json` は使いません。
 - `--report`: 診断レポート（JSON）の出力先。
-- `--seam-previews`: `LOW` / `FAILED` 区間の継ぎ目比較プレビュー画像（PNG）の出力先フォルダ。
+- `--seam-previews`: `LOW` / `FAILED` 区間の継ぎ目比較プレビュー画像（PNG）の出力先フォルダ。`--check-only` 時は `FAILED` 箇所について、候補 `dy` ごとに実際につないだ確認画像（`seam_XXXXX_YYYYY_candNN_dyZZZ.png`）も出力します。
 - `--pages-dir` / `--pages-format`: ページ画像の個別出力先と形式（既定: `webp`）。
 - `--pdf-compression`: PDF 埋め込み画像の圧縮方式（既定: `lossless`、`jpeg` は共有向け高画質）。
+
+### 推奨の 2 段階手順（事前チェック → 調整 → PDF 作成）
+
+```bash
+# 1. PDF を作らずに全継ぎ目をチェックし、照合キャッシュと候補別つなぎ画像を出力
+.venv/bin/python -m stitcher <input_path> -o out/chat.pdf \
+  --check-only --match-cache out/match_cache.json
+
+# 2. 未結合があれば out/chat_seams/ の候補画像を確認して out/adjustments.json を作成し、
+#    キャッシュを再利用して（再照合なしで）PDF を作成
+.venv/bin/python -m stitcher <input_path> -o out/chat.pdf \
+  --match-cache out/match_cache.json --adjustments out/adjustments.json
+```
 
 ### 終了コード
 
@@ -58,7 +76,8 @@ Android 側（`android/`）が保存した撮影セッションを読み込み�
 | `session_loader.py` | フォルダ／単一 ZIP／分割 ZIP のホワイトリスト読込とメタデータ解析 |
 | `synthetic.py` | 固定 seed の合成ダミーセッション生成器（テスト用） |
 | `overlap.py` | 重なり推定、`dy ≈ 0` 重複破棄、`i↔i+2` 復旧、撮影再開をまたぐ照合 |
-| `assembler.py` | `baseRoi` 統一切り出し（重なり中央切り替え）、手動指定統合、診断レポート・継ぎ目プレビュー生成 |
+| `match_cache.py` | 照合結果キャッシュ（SHA-256 フィンガープリント・`entriesSha256` 整合検証・原子的保存） |
+| `assembler.py` | `baseRoi` 統一切り出し（重なり中央切り替え）、手動指定統合、診断レポート・継ぎ目／候補別プレビュー生成 |
 | `pdf_writer.py` | スマート改ページ判定、縦可変長ページの順次レンダリング PDF 書き出し、分割画像出力 |
 | `cli.py` | CLI 引数解析・実行・終了コード変換 |
 | `__main__.py` | `python -m stitcher` エントリポイント |
