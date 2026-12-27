@@ -2546,3 +2546,37 @@
 | `SeamAdjustmentStore.kt`（`5061350311`）の `entry.opt(it) is Int` を `is Number` に緩める | 不採用（見送り） | `getInt()` による小数切り捨てや `Int` 範囲外値の暗黙変換を防ぐための意図的な厳密検証であり、`adjustments.json` はアプリ自身が `Int` で書き出すため |
 | `overlap.py`・`assembler.py` に `MATCH_ALGO_VERSION` の相互参照コメントを追記する（Muse Low 1） | 採用 | 照合ロジック変更時のバージョン上げ忘れによる古いキャッシュ誤再利用を防ぐため（挙動変更なし） |
 | 途中キャッシュ定期保存（`L-4`、Muse Low 3） | 先送り維持（`G5`） | 強制終了対策は `G5` とあわせて設計する。5,131 枚級の所要時間を見て優先度を再判断する |
+
+## user-20261227-5131bench
+
+- 日時：2026-12-27 11:37 +09:00
+- 担当：ユーザー（計測指示・規模前提の共有・記録承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）
+- テーマ：5,131 枚セッション（約 17 か月分）での PC 側 `--check-only --match-cache` 実測と規模前提の整理
+- 作業識別子：v2-on-device, issue-16, issue-35
+- 確認した統合先のコミット：`76102d7`（`main`、PR #36 マージ済み）
+- 前提・参照：[user-20261226-m5k2sf](#user-20261226-m5k2sf)、[user-20261227-pr36verify](#user-20261227-pr36verify)、[Issue #16](https://github.com/otaskannoy/line-chat-archiver/issues/16)、[Issue #35](https://github.com/otaskannoy/line-chat-archiver/issues/35)
+- 引継ぎ：PR #36 実装分の PC 側大規模実測を完了。一時出力は削除済み。元セッション・既存 `out/` は未変更。
+
+### [FACT] 5,131 枚セッション実測結果（WSL2 ext4、`main` `76102d7`）
+
+実画像・プレビュー画像の中身は開かず、終了コード・所要時間・最大 RSS・JSON サマリ・ファイル名とバイト数のみ計測した（新規にセッション ID・端末シリアル番号は記録しない）。
+
+| 実行 | 内容 | 終了コード | 所要時間 | 最大 RSS | 主な出力・検証結果 |
+| --- | --- | :---: | ---: | ---: | --- |
+| Run 1 | 初回 `--check-only --match-cache`（キャッシュなし） | `1`（期待どおり） | 30 分 45.47 秒（1,845.47s、約 0.36 秒/組） | 189.5 MiB | `failedCount=1`（`4502→4503`）・`lowConfidenceCount=1`（`2285→2286`）、PDF 未作成。`match_cache.json` 4,373,670 bytes（4.17 MiB・5,132 件、`cacheFormatVersion=1`・`matchAlgoVersion=1`）。`seams_1/` 11 ファイル（比較 2 件＋`cand01`〜`cand09`、候補 1 が正解の `dy=633`） |
+| Run 2 | 2 回目 `--check-only --match-cache --adjustments`（キャッシュあり） | `0` | 2.22 秒 | 113.2 MiB | `failedCount=0`・`manualOverrides=1`（初回比 約 831 倍高速化）。`seams_2/` は `LOW` 比較 1 件のみ |
+| Run 3 | 3 回目 `--match-cache --adjustments -o talk.pdf`（キャッシュあり PDF 出力） | `0` | 5 分 27.48 秒（327.48s） | 187.1 MiB | `pageCount=1103`・559,682,768 bytes（533.76 MiB）。既存 `out/talk.pdf` と `delta_bytes=0`（バイト数完全一致）。以前の一時スクリプト（12 分 45 秒）から半分以下に短縮 |
+
+- 合計所要時間：36 分 16 秒（Run 1〜3 すべて正常完了）。
+- 一時出力 `/home/plk/lca-work/bench-i35/` および `/tmp/bench-i35.sh` は確認後に削除済み（元セッション・既存 `out/` は未変更）。
+
+### [FACT] 規模前提の整理（ユーザー共有）
+
+- 今回の 5,131 枚はユーザーの実データで約 17 か月分のトーク履歴に相当し、実用上の大規模データとして十分と確認。
+- LINE 上の古い写真が 1 年強で見えなくなる挙動をユーザーが見かけたが、**端末キャッシュが残っていただけの可能性もあり公式仕様ではない**ため、未確認事項として断定せず区別する。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| PC 側での途中キャッシュ定期保存（`L-4`）を先行実装する | 不採用（`G5` 先送り維持） | 5,131 枚規模でも初回照合 30 分 45 秒・最大 RSS 189.5 MiB で安定完了したため。優先度は Android 夜間運用側の `G5` とあわせて判断する |
