@@ -269,6 +269,7 @@ def _stitch(
             )
         return cache[frame.index]
 
+    # 照合結果が変わる変更をしたら stitcher.match_cache.MATCH_ALGO_VERSION を上げる
     def match(a: FrameRecord, b: FrameRecord, same_screen: int) -> TransitionResult:
         # 欠損・飛ばしたフレームの分は進んでいるが、同じ画面だったフレームまでは進んでいない
         steps = max(1, b.index - same_screen)

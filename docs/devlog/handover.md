@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-27
-- 反映済み位置：[user-20261227-pr36fix3（PR #36 Gemini 第 3 回レビュー対応）](devlog-0001.md#user-20261227-pr36fix3)
+- 反映済み位置：[user-20261227-pr36verify（Issue #35 実機確認・Muse レビュー対応・PR #36 マージ準備）](devlog-0001.md#user-20261227-pr36verify)
 - 運用ガイド：[docs/devlog/README.md](README.md)
 
 ## 進行中の作業
@@ -13,7 +13,7 @@
 - `ops`: Issue [#10](https://github.com/otaskannoy/line-chat-archiver/issues/10) の単独 `herdr agent prompt` 運用と `/gemini review` 後 **3 分（180 秒）** 自動取得ルール（`3b600d7`）を `AGENTS.md` へ反映・運用中。
 - `v2-on-device`（Issue #16）: `G0`・`G1`・`G3` 合格、`G2` は速度の目安を見直して受け入れ。アプリ内での PDF 作成は PR #20 `6c729ba`、撮影時間の上限変更は PR #21 `abff787`、Issue #23 修正の [PR #25](https://github.com/otaskannoy/line-chat-archiver/pull/25)（`e2c9d2c`）、Issue #24（アプリ内セッション削除導線）の [PR #26](https://github.com/otaskannoy/line-chat-archiver/pull/26)（`71221f6`）、記録 PR #27（`e944380`）・PR #28（`531615e`）、UI 視認性改善の [PR #29](https://github.com/otaskannoy/line-chat-archiver/pull/29)（`de81767`）、記録 PR #30（`71aa228`）、撮影前案内・`app_switched` 補足の [PR #31](https://github.com/otaskannoy/line-chat-archiver/pull/31)（`fdf1e2d`）、アプリアイコン素材（`92ebaf1`）、アプリアイコン組み込みの [PR #33](https://github.com/otaskannoy/line-chat-archiver/pull/33)（`8fba1ee`、Issue #32 クローズ済み）、README・概要図の [PR #34](https://github.com/otaskannoy/line-chat-archiver/pull/34)（`cdc48a8`）はいずれも **`main` マージ済み**。**Issue #23 はクローズ済み**（暗さ `0.0001f`・マジックサジェスト OFF での 5,131 枚撮影完走を確認）。`G5`〜`G8` は未着手。
 - `v2-on-device`（PC 補正）: 5,131 枚セッション `20261226-164232-0d86cb` の未結合 `4502→4503` を `dy=633` で補正し、最終 PDF（1,103 ページ・約 560 MB、`C:\Users\plk\lca-work\out\`）を作成済み。補正した継ぎ目はユーザーの目視確認で成功。`LOW` の `2285→2286` の目視は未実施。この撮影では 1,659 枚目の後に `crash_recovery`（原因未調査）、4,322 枚目の後に `app_switched` があった。大きなセッションは `/mnt/c` ではなく WSL 側ディスクに置いて処理する。[記録](devlog-0001.md#user-20261226-m5k2sf)
-- `issue-35`: PDF 作成前に継ぎ目をチェック・調整する機能（[Issue #35](https://github.com/otaskannoy/line-chat-archiver/issues/35)）。**第 1 段階（`stitcher/`、`1ebabd1`）・第 2 段階（`android/`）ともに実装・テスト・Opus 5.6 クロスレビュー指摘対応まで完了し、`feat/issue-35-precheck-cache` にローカルコミット済み（実機導入・目視確認・push/PR 作成は承認待ち）**。[記録](devlog-0001.md#user-20261226-i35impl)
+- `issue-35`: PDF 作成前に継ぎ目をチェック・調整する機能（[Issue #35](https://github.com/otaskannoy/line-chat-archiver/issues/35)）。**PR #36 で第 1 段階（`stitcher/`）・第 2 段階（`android/`）の実装・テスト・Opus 5.6 / Gemini / Muse レビュー・Pixel 7 実機確認（通常 PDF・未結合検知・調整画面・手動プレビュー・調整リセット・`seams/` 自動掃除）まで完了**。Pixel 10 Pro・Pixel 7 双方へ `11fa33e` 導入済み、マージ・Issue #35 クローズ予定。[記録](devlog-0001.md#user-20261227-pr36verify)
 
 ## 次の担当へ（v2-on-device）
 
@@ -26,7 +26,7 @@
 
 ### 次にすること
 
-1. **Issue #35（`feat/issue-35-precheck-cache`）の push・PR 作成と実機確認**：第 1・第 2 段階の実装・テスト・Opus 5.6 クロスレビュー完了済み（[user-20261226-i35impl](devlog-0001.md#user-20261226-i35impl)）。承認後に PR 作成・実機上書き導入を行い、PC（5,131 枚セッションでの `--check-only --match-cache` → 再実行）および Android 調整画面（`NEEDS_ADJUSTMENT` 表示・候補選択・手動 `dy` プレビュー・調整リセット）を確認する。
+1. **Issue #35 完了後の大規模運用確認**：PR #36（第 1・第 2 段階実装・Opus 5.6 / Gemini / Muse レビュー・Pixel 7 実機確認）のマージ・Issue #35 クローズ後、PC 側 5,131 枚セッションでの `--check-only --match-cache` 実測・再実行所要時間と、一晩規模での動作を確認する（[user-20261227-pr36verify](devlog-0001.md#user-20261227-pr36verify)）。
    - **Issue #23 はクローズ済み**（`0.0001f` の暗さとマジックサジェスト OFF での 5,131 枚撮影完走を確認済み）。1,659 枚目後の `crash_recovery` は別現象として未調査。
    - 2026-12-25 夜の 56 枚停止は `FLAG_KEEP_SCREEN_ON` 無効ではなく 2 回とも `pause / other / app_switched` だった（詳細は [user-20261226-d3m9kx](devlog-0001.md#user-20261226-d3m9kx)・[user-20261226-r7p4vn](devlog-0001.md#user-20261226-r7p4vn)）。標準 Toast は `TYPE_WINDOW_STATE_CHANGED` を送らないため原因候補から除外済みで、**2 回目の停止原因は未特定**。再発時は `LcaDiag` の `app_switched fullScreen=... kind=... home=... elapsedSec=... frames=...` を確認する。
    - 診断ログの読み方：`kind=other fullScreen=false` はポップアップまたはオーバーレイの可能性、`kind=other fullScreen=true` は名前から判別できない通常画面の可能性。停止理由の正は `capture.jsonl` / `LcaDiag` の `pause` 行とする（`app_switched` 行が `manual_stop` と並ぶ場合がある）。
@@ -44,7 +44,7 @@
 - 16KB ページの端末での動作（`libfreetype.so` のみ未対応。Pixel 10 Pro は現在 4KB）。
 - 53〜56 枚付近の `app_switched` 停止原因は Pixel のマジックサジェスト（および条件次第でライブ翻訳）と特定済み。夜間のおやすみモード併用・数時間連続での別割り込み有無は一晩撮影で確認する。
 - Pixel 10 Pro・Pixel 7 以外の端末での `DIM_BRIGHTNESS = 0.0001f` の挙動（最小輝度へのクランプ・完全消灯しないこと）。
-- Issue #35 Android 側（`SeamAdjustActivity`・`NEEDS_ADJUSTMENT` 通知・手動 `dy` プレビュー描画・調整リセット導線・2 回目 `match` 進捗表示）の実機操作確認。
+- Issue #35 の PC 側 5,131 枚セッションでの `--check-only --match-cache` 実測・再実行所要時間、および Android 側大規模セッションでの調整画面・2 回目 `match` 進捗表示・発熱/メモリ挙動（20 枚規模の Pixel 7 通常系・未結合調整・リセット・`seams/` 掃除は確認済み）。
 - 5,131 枚セッションの 1,659 枚目後に発生した `crash_recovery` の原因（未調査）。
 - PR #29（UI 視認性改善）の Pixel 7 標準表示は確認済み。残未確認は文字サイズ「大」・最大での ROI 調整パネル・停止ボタン・案内パネル・削除確認ダイアログ、画面回転時の折りたたみ復元（`U-3`〜`U-7` の要否判定を含む）。
 - `app_switched` 診断ログの `home=` 判定値の実機動作。

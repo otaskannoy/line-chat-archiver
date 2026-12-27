@@ -2512,3 +2512,37 @@
 | --- | --- | --- |
 | `MainActivity.kt`（`5061318964`）・`StitchService.kt`（`5061318980`）で `cleanDirectoryContents` の手前に `File.exists()` を追加する | 不採用（見送り） | `SessionDeleter.cleanDirectoryContents` が既に `!Files.exists(dir.toPath(), LinkOption.NOFOLLOW_LINKS) -> true` で不存在時に即 `true` を返しており、手前に `File.exists()` を置くと壊れたシンボリックリンクを見逃すため |
 | `SeamAdjustmentStore.kt`（`5061318967`）で `catch (_: Exception)` として非アトミック移動へフォールバックする | 一部採用（限定） | `SecurityException` 等の意図しない例外を握りつぶさないため、`Exception` 全体ではなく `IOException` と `UnsupportedOperationException` のみを捕捉してフォールバックする |
+
+## user-20261227-pr36verify
+
+- 日時：2026-12-27 10:10 +09:00
+- 担当：ユーザー（実機確認・レビュー返信/マージ/クローズ承認）、統括・計画：Antigravity / Gemini Neon、実行：Antigravity（実行モデル名不明）、外部レビュー：Muse（PR #36 コメント `8107040019`）
+- テーマ：Issue #35 実機確認（Pixel 7・Pixel 10 Pro 導入）、Gemini 第 4 回・Muse レビュー対応、PR #36 マージ準備
+- 作業識別子：v2-on-device, issue-35, pr-36
+- 確認した統合先のコミット：`84bc930`（`main`。作業ブランチ `feat/issue-35-precheck-cache`）
+- 前提・参照：[PR #36](https://github.com/otaskannoy/line-chat-archiver/pull/36)、[Gemini review 6515428964](https://github.com/otaskannoy/line-chat-archiver/pull/36#pullrequestreview-6515428964)、[Muse コメント 8107040019](https://github.com/otaskannoy/line-chat-archiver/pull/36#issuecomment-8107040019)、[user-20261227-pr36fix3](#user-20261227-pr36fix3)
+- 引継ぎ：push・レビュー返信・`/gemini review`（180 秒後確認）で問題がなければ PR #36 を `main` へマージし、Issue #35 をクローズする。
+
+### [FACT] レビュー結果と対応
+
+- **Gemini Code Assist 第 4 回（`6515428964`、`11fa33e`）**：`5061318967` 解消を確認。新規 medium 1 件（`5061350311`：`SeamAdjustmentStore.kt` の `is Int` → `is Number` 提案）は見送り。
+- **Muse レビュー（`8107040019`、`head 11fa33e`）**：結論「実機確認が済めばマージ可」（Critical / Major なし、別環境で Python **`685 passed`** 確認済み）。Low 1 に従い `overlap.py` 先頭 docstring と `assembler.py` `_stitch` の `def match` 直前へ `stitcher.match_cache.MATCH_ALGO_VERSION` の相互参照コメントを追記。
+- **回帰テスト（WSL2 `.venv`）**：`test_match_cache.py`・`test_check_only_and_cache.py`・`test_stitch_job.py`・`test_overlap.py` → **`186 passed in 19.43s`**（0 failed / 0 skipped）。
+
+### [FACT] 実機確認（`11fa33e` デバッグ APK）
+
+- Pixel 10 Pro・Pixel 7 の双方へ `adb.exe install -r` で上書き導入済み（`Success`）。
+- Pixel 7 で以下をすべて確認済み（シリアル番号・セッション ID は記録しない）：
+  1. 新規 20 枚セッションで通常「PDF にする」完了（事前チェック→キャッシュ再利用→PDF 保存）。
+  2. 「再開」＋手動大スクロールで未結合 1 件を作り、「PDF にする」で `NEEDS_ADJUSTMENT`（「継ぎ目を確認・調整する」ボタン表示）を確認（1 回目の小移動は通常終了）。
+  3. 調整画面で候補表示・手動 `dy` プレビュー（「この dy でつなぎを確認」）・「この dy を採用する」→「調整を保存して PDF を作成」で PDF 作成成功、一覧画面に「継ぎ目の調整をやり直す」ボタン表示。
+  4. 「継ぎ目の調整をやり直す」→「調整を消す」後に `adb run-as` で `adjustments=no`・`match_cache=yes`・`check_report=yes`・`seams_files=5` を確認し、再「PDF にする」でキャッシュ再利用により即「継ぎ目を確認・調整する」へ戻ることを確認。
+  5. 再度調整を保存して PDF 作成（未結合 0 件完了）後、`adb run-as` で `seams_files=0`・`match_cache=yes`・`adjustments=yes`・`check_report=yes` となり、`seams/` の自動掃除を確認。
+
+### [DECISION] 採否
+
+| 案 | 判断 | 理由 |
+| --- | --- | --- |
+| `SeamAdjustmentStore.kt`（`5061350311`）の `entry.opt(it) is Int` を `is Number` に緩める | 不採用（見送り） | `getInt()` による小数切り捨てや `Int` 範囲外値の暗黙変換を防ぐための意図的な厳密検証であり、`adjustments.json` はアプリ自身が `Int` で書き出すため |
+| `overlap.py`・`assembler.py` に `MATCH_ALGO_VERSION` の相互参照コメントを追記する（Muse Low 1） | 採用 | 照合ロジック変更時のバージョン上げ忘れによる古いキャッシュ誤再利用を防ぐため（挙動変更なし） |
+| 途中キャッシュ定期保存（`L-4`、Muse Low 3） | 先送り維持（`G5`） | 強制終了対策は `G5` とあわせて設計する。5,131 枚級の所要時間を見て優先度を再判断する |
